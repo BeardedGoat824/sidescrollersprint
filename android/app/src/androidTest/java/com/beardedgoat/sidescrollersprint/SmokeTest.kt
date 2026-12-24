@@ -19,7 +19,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -99,8 +98,9 @@ class SmokeTest {
     }
 
     /**
-     * Plays a smooth 440 Hz tone three times in a row and looks at the sound that comes out. It
-     * must have the exact length and stay just as smooth where one copy meets the next.
+     * Plays a smooth one-second tone, made with tools/make-loop.py, four times in a row and looks
+     * at the sound that comes out. It must stay just as smooth where one copy meets the next, and
+     * every copy must last exactly one second.
      */
     @OptIn(UnstableApi::class)
     @Test fun songsJoinWithoutAGap() {
@@ -126,7 +126,7 @@ class SmokeTest {
                     if (state == Player.STATE_ENDED) ended.countDown()
                 }
             })
-            player.setMediaItems(listOf(tone, tone, tone))
+            player.setMediaItems(List(4) { tone })
             player.prepare()
             player.play()
         }
@@ -134,17 +134,25 @@ class SmokeTest {
         onMain { player.release() }
         assertTrue("played to the end", finished)
 
+        // Stereo, so every second number is the left ear.
         val samples = ByteBuffer.wrap(heard.toByteArray()).order(ByteOrder.nativeOrder()).asShortBuffer()
-            .let { sound -> IntArray(sound.remaining()) { sound[it].toInt() } }
+            .let { sound -> IntArray(sound.remaining() / 2) { sound[it * 2].toInt() } }
+        assertTrue("${samples.size} samples", samples.size >= 4 * 48_000)
+        // The player leaves a little extra after the very last copy, so stop at four seconds.
+        val fourSeconds = samples.copyOf(4 * 48_000)
+
         // Any two samples of a steady tone predict the next. One sample too few at a join misses by
-        // about 330, a gap by thousands; a clean join by under 100.
+        // hundreds, a gap by thousands.
         val step = 2 * cos(2 * PI * 440 / 48_000)
-        val worst = (2 until samples.size).maxBy { abs(samples[it] - step * samples[it - 1] + samples[it - 2]) }
-        val miss = abs(samples[worst] - step * samples[worst - 1] + samples[worst - 2])
-        val result = "${samples.size} samples, least smooth at $worst (off by ${miss.toInt()})"
+        val misses = (2 until fourSeconds.size).map {
+            abs(fourSeconds[it] - step * fourSeconds[it - 1] + fourSeconds[it - 2]).toInt()
+        }
+        val drift = (0 until 3 * 48_000).maxOf { abs(fourSeconds[it] - fourSeconds[it + 48_000]) }
+        val result = "least smooth at sample ${misses.indexOf(misses.max()) + 2}, off by ${misses.max()}; " +
+            "copies differ by up to $drift"
         Log.i("SongJoin", result)
-        assertEquals(result, 3 * 48_000, samples.size)
-        assertTrue(result, miss < 200)
+        assertTrue(result, misses.max() < 100)
+        assertTrue(result, drift < 100)
     }
 
     @Test fun soundFileLoads() {

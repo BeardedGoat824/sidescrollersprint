@@ -57,10 +57,10 @@ says where the song plays:
 - `run-….mp3`: the runs, a different one each time. Add as many as you like.
 - `crash-….mp3`: the crash screen, once.
 
-Use MP3 for songs that repeat, not OGG: the player leaves a few milliseconds of extra sound at the
-end of an OGG. To convert one that is already cut to repeat:
+Songs that repeat need one more step, or there is a tiny hiccup at every repeat. Cut the song so
+that its end leads into its start, then run this (it needs `ffmpeg`):
 
-    ffmpeg -i loop.ogg -map 0:a -map_metadata -1 -c:a libmp3lame -q:a 0 run-name.mp3
+    python3 tools/make-loop.py my-loop.wav app/src/main/assets/music/run-my-song.mp3
 
 ## The art
 
