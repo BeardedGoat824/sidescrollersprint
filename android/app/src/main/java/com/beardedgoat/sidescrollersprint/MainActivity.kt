@@ -71,10 +71,7 @@ class MainActivity : ComponentActivity() {
         setHighScore(prefs.getInt(KEY_HIGH_SCORE, 0))
         setMuted(prefs.getBoolean(KEY_MUTED, false))
 
-        game.engine.onJump = {
-            sounds.playJump()
-            game.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        }
+        game.engine.onJump = { game.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
         game.engine.onGameOver = ::onGameOver
 
         findViewById<View>(R.id.start).setOnClickListener { play() }

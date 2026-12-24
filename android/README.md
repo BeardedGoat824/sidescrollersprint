@@ -48,8 +48,8 @@ For every update you hand out, raise `versionCode` in `app/build.gradle.kts`.
 
 `art/carnival.js` draws every picture: the goat, the clowns, the moon, the fairground and the sign.
 To change how something looks, edit that file, run it, and save the pictures as `.webp` in
-`app/src/main/res/drawable-nodpi/`. The older neon pictures, made with Google Flow, are on the
-`flow-art` branch.
+`app/src/main/res/drawable-nodpi/`. The older neon pictures, made with Google Flow, are in
+`art/flow/` at the top of the project.
 
 ## Credits
 
