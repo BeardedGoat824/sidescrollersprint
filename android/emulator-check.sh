@@ -14,6 +14,8 @@ adb shell am start -W -n $APP/.MainActivity
 sleep 5
 adb exec-out screencap -p > $OUT/release-menu.png
 adb logcat -d > $OUT/logcat.txt
+echo "How smoothly the menu ran (emulators are much slower than phones):"
+adb shell dumpsys gfxinfo $APP | grep -E 'Total frames|Janky frames:|percentile' | head -6 || true
 if ! adb shell pidof $APP; then
     echo "The release app crashed:"
     grep -A30 "FATAL EXCEPTION" $OUT/logcat.txt

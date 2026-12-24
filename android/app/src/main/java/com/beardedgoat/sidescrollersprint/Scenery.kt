@@ -37,9 +37,9 @@ class Scenery(
     val farCity = picture(R.drawable.city_far)
     val nearCity = picture(R.drawable.city)
     val track = picture(R.drawable.track)
-    val player = withGlow(R.drawable.player, PLAYER_WIDTH, PLAYER_HEIGHT, CYAN)
-    val lowBlocks = OBSTACLE_COLORS.map { withGlow(R.drawable.block_low, BLOCK_WIDTH, LOW_BLOCK, it) }
-    val tallBlocks = OBSTACLE_COLORS.map { withGlow(R.drawable.block_tall, BLOCK_WIDTH, TALL_BLOCK, it) }
+    val player = withGlow(R.drawable.player, PLAYER_WIDTH, PLAYER_HEIGHT, intArrayOf(CYAN)).single()
+    val lowBlocks = withGlow(R.drawable.block_low, BLOCK_WIDTH, LOW_BLOCK, OBSTACLE_COLORS)
+    val tallBlocks = withGlow(R.drawable.block_tall, BLOCK_WIDTH, TALL_BLOCK, OBSTACLE_COLORS)
 
     private fun picture(id: Int): Bitmap =
         BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false })
@@ -80,20 +80,25 @@ class Scenery(
         drawRect(0f, horizon, worldWidth, worldHeight, fade(horizon, floor, 0xFF33063F.toInt(), 0xFF14032A.toInt(), BACKGROUND))
     }
 
-    /** A picture with a neon glow in [color] around its outline, and [MARGIN] around that. */
-    private fun withGlow(id: Int, w: Float, h: Float, color: Int): Bitmap {
+    /** A picture with a neon glow around its outline and [MARGIN] around that, once in each colour. */
+    private fun withGlow(id: Int, w: Float, h: Float, colors: IntArray): List<Bitmap> {
         val source = picture(id)
         val shape = bitmap(w, h) { drawBitmap(source, null, RectF(0f, 0f, w, h), smooth) }
-        return bitmap(w + 2 * MARGIN, h + 2 * MARGIN) {
-            scale(1 / this@Scenery.scale, 1 / this@Scenery.scale) // back to pixels
-            val margin = MARGIN * this@Scenery.scale
+        // Soft light, then a hard edge.
+        val halos = listOf(10f, 3f).map { blur ->
             val offset = IntArray(2)
-            val paint = Paint().apply { this.color = color }
-            for (blur in floatArrayOf(10f, 10f, 10f, 3f, 3f, 3f)) { // soft light, then a hard edge
-                val halo = shape.extractAlpha(Paint().apply { maskFilter = glow(blur) }, offset)
-                drawBitmap(halo, margin + offset[0], margin + offset[1], paint)
+            shape.extractAlpha(Paint().apply { maskFilter = glow(blur) }, offset) to offset
+        }
+        return colors.map { color ->
+            bitmap(w + 2 * MARGIN, h + 2 * MARGIN) {
+                scale(1 / this@Scenery.scale, 1 / this@Scenery.scale) // back to pixels
+                val margin = MARGIN * this@Scenery.scale
+                val paint = Paint().apply { this.color = color }
+                for ((halo, offset) in halos) {
+                    repeat(3) { drawBitmap(halo, margin + offset[0], margin + offset[1], paint) }
+                }
+                drawBitmap(shape, margin, margin, null)
             }
-            drawBitmap(shape, margin, margin, null)
         }
     }
 
