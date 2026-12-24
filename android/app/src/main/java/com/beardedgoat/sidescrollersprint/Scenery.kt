@@ -7,15 +7,13 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import androidx.core.graphics.ColorUtils
-import com.beardedgoat.sidescrollersprint.GameEngine.Companion.CYAN
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.OBSTACLE_COLORS
-import com.beardedgoat.sidescrollersprint.GameEngine.Companion.PURPLE
-import com.beardedgoat.sidescrollersprint.GameEngine.Companion.YELLOW
+import com.beardedgoat.sidescrollersprint.GameEngine.Companion.POISON
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -34,12 +32,18 @@ class Scenery(
     private val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     val backdrop = paintBackdrop()
-    val farCity = picture(R.drawable.city_far)
-    val nearCity = picture(R.drawable.city)
-    val track = picture(R.drawable.track)
-    val player = withGlow(R.drawable.player, PLAYER_WIDTH, PLAYER_HEIGHT, intArrayOf(CYAN)).single()
-    val lowBlocks = withGlow(R.drawable.block_low, BLOCK_WIDTH, LOW_BLOCK, OBSTACLE_COLORS)
-    val tallBlocks = withGlow(R.drawable.block_tall, BLOCK_WIDTH, TALL_BLOCK, OBSTACLE_COLORS)
+    val farFair = picture(R.drawable.fair_far)
+    val nearFair = picture(R.drawable.fair_near)
+    val stage = picture(R.drawable.stage)
+    /** The goat's running steps, and then its jump. */
+    val goat = picture(R.drawable.goat).let { sheet ->
+        val w = sheet.width / (GOAT_STEPS + 1)
+        List(GOAT_STEPS + 1) {
+            withGlow(sheet, Rect(it * w, 0, (it + 1) * w, sheet.height), GOAT_WIDTH, GOAT_HEIGHT, intArrayOf(POISON)).single()
+        }
+    }
+    val lowBlocks = withGlow(picture(R.drawable.block_low), null, BLOCK_WIDTH, LOW_BLOCK, OBSTACLE_COLORS)
+    val tallBlocks = withGlow(picture(R.drawable.block_tall), null, BLOCK_WIDTH, TALL_BLOCK, OBSTACLE_COLORS)
 
     private fun picture(id: Int): Bitmap =
         BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false })
@@ -56,34 +60,40 @@ class Scenery(
         shader = LinearGradient(0f, top, 0f, bottom, colors, null, Shader.TileMode.CLAMP)
     }
 
-    /** The night sky, the sun and the dark plain under them. */
+    /** The night sky, the grinning moon and the dark ground under them. */
     private fun paintBackdrop() = bitmap(worldWidth, worldHeight) {
         val x = worldWidth / 2
         val side = max(worldWidth, horizon) // the sky picture is square
         drawBitmap(picture(R.drawable.sky), null, RectF(x - side / 2, horizon - side, x + side / 2, horizon), smooth)
 
-        val y = horizon - SUN_RADIUS * 0.8f
-        drawCircle(x, y, SUN_RADIUS, Paint().apply {
-            color = ColorUtils.setAlphaComponent(SUN, 150)
-            maskFilter = glow(45f)
-        })
-        val layer = saveLayer(null, null)
-        drawCircle(x, y, SUN_RADIUS, fade(y - SUN_RADIUS, y + SUN_RADIUS, YELLOW, 0xFFFF7A3D.toInt(), SUN, PURPLE))
-        // Slits that get thicker towards the bottom, cut right through to the sky.
-        val cut = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
-        for (i in 0 until 8) {
-            val top = y - 62 + i * 20
-            drawRect(x - SUN_RADIUS, top, x + SUN_RADIUS, top + 2.5f + i * 1.2f, cut)
+        // To the right, and on short phones lower down, so it is not behind the score.
+        val moonX = worldWidth * 0.71f
+        val moonY = if (worldWidth < worldHeight) max(horizon - MOON_HEIGHT, 195 + MOON_RADIUS) else horizon - MOON_HEIGHT
+        for (blur in floatArrayOf(60f, 22f)) {
+            drawCircle(moonX, moonY, MOON_RADIUS, Paint().apply {
+                color = MOONLIGHT
+                maskFilter = glow(blur)
+            })
         }
-        restoreToCount(layer)
+        val r = MOON_RADIUS * 300 / 280 // the picture has a little space around it
+        drawBitmap(picture(R.drawable.moon), null, RectF(moonX - r, moonY - r, moonX + r, moonY + r), smooth)
 
-        drawRect(0f, horizon, worldWidth, worldHeight, fade(horizon, floor, 0xFF33063F.toInt(), 0xFF14032A.toInt(), BACKGROUND))
+        // Darker towards the corners.
+        drawPaint(Paint().apply {
+            shader = RadialGradient(
+                x, worldHeight / 2, hypot(worldWidth, worldHeight) / 2,
+                intArrayOf(0, 0, 0xB8000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+            )
+        })
+        drawRect(0f, horizon, worldWidth, worldHeight, fade(horizon, floor, 0xFF1C0710.toInt(), 0xFF0E0409.toInt(), BACKGROUND))
     }
 
-    /** A picture with a neon glow around its outline and [MARGIN] around that, once in each colour. */
-    private fun withGlow(id: Int, w: Float, h: Float, colors: IntArray): List<Bitmap> {
-        val source = picture(id)
-        val shape = bitmap(w, h) { drawBitmap(source, null, RectF(0f, 0f, w, h), smooth) }
+    /**
+     * A picture, or [part] of one, with an eerie glow around its outline and [MARGIN] around that,
+     * once in each colour.
+     */
+    private fun withGlow(source: Bitmap, part: Rect?, w: Float, h: Float, colors: IntArray): List<Bitmap> {
+        val shape = bitmap(w, h) { drawBitmap(source, part, RectF(0f, 0f, w, h), smooth) }
         // Soft light, then a hard edge.
         val halos = listOf(10f, 3f).map { blur ->
             val offset = IntArray(2)
@@ -104,27 +114,34 @@ class Scenery(
 
     companion object {
         // Pictures that repeat sideways, in their own proportions.
-        const val FAR_CITY_WIDTH = 1440f
-        const val FAR_CITY_HEIGHT = 185f
-        const val NEAR_CITY_WIDTH = 1152f
-        const val NEAR_CITY_HEIGHT = 148f
-        const val TRACK_WIDTH = 960f
-        const val TRACK_HEIGHT = 229f
+        const val FAR_FAIR_WIDTH = 1440f
+        const val FAR_FAIR_HEIGHT = 260f
+        const val NEAR_FAIR_WIDTH = 1152f
+        const val NEAR_FAIR_HEIGHT = 176f
+        const val STAGE_WIDTH = 960f
+        const val STAGE_HEIGHT = 229f
 
-        const val SUN_RADIUS = 135f
+        const val MOON_RADIUS = 112f
 
-        /** The same proportions as player.png. */
-        const val PLAYER_HEIGHT = 78f
-        const val PLAYER_WIDTH = PLAYER_HEIGHT * 288 / 402
+        /** How high the middle of the moon is above the horizon. */
+        const val MOON_HEIGHT = 285f
+
+        /** One picture in goat.webp, with the empty space around the goat. */
+        const val GOAT_WIDTH = 84f
+        const val GOAT_HEIGHT = GOAT_WIDTH * 170 / 150
+        const val GOAT_STEPS = 8
+
+        /** How far the goat gets with one round of steps. The scenery's scroll has to be a multiple. */
+        const val GOAT_STRIDE = 160f
 
         const val BLOCK_WIDTH = 40f
         const val LOW_BLOCK = 52f
         const val TALL_BLOCK = 78f
 
-        /** Room for the glow around the player and the blocks. */
+        /** Room for the glow around the goat and the blocks. */
         const val MARGIN = 26f
 
-        const val BACKGROUND = 0xFF050011.toInt()
-        const val SUN = 0xFFFF0080.toInt()
+        const val BACKGROUND = 0xFF050205.toInt()
+        const val MOONLIGHT = 0x78FF6A2C
     }
 }

@@ -12,10 +12,10 @@
         android:layout_marginBottom="8dp"
         android:gravity="center"
         android:letterSpacing="0.1"
-        android:shadowColor="@color/neon_blue"
+        android:shadowColor="@color/gold_light"
         android:shadowRadius="10"
         android:text="@string/leaderboard_title"
-        android:textColor="@color/neon_blue"
+        android:textColor="@color/gold_light"
         android:textSize="16sp" />
 
     <LinearLayout
@@ -26,7 +26,7 @@
 
         <TextView
             style="@style/Text"
-            android:fontFamily="@font/orbitron_regular"
+            android:fontFamily="serif"
             android:padding="8dp"
             android:text="@string/leaderboard_loading"
             android:textColor="@color/text_dim"

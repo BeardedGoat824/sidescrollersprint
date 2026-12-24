@@ -22,15 +22,15 @@
         android:layout_weight="1"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#EDE6F5"
+        android:textColor="#F4E7CB"
         android:textSize="15sp" />
 
     <TextView
         android:id="@+id/row_score"
         style="@style/Text"
         android:layout_marginStart="12dp"
-        android:shadowColor="@color/neon_pink"
+        android:shadowColor="@color/blood"
         android:shadowRadius="8"
-        android:textColor="#FF7BFF"
+        android:textColor="#FF6A5A"
         android:textSize="15sp" />
 </LinearLayout>

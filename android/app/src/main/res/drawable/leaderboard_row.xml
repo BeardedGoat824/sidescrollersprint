@@ -3,7 +3,7 @@
     <!-- The player's own row. -->
     <item android:state_activated="true">
         <shape>
-            <solid android:color="#3300F3FF" />
+            <solid android:color="#33FFC247" />
             <corners android:radius="6dp" />
         </shape>
     </item>

@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 status.setText(if (result.isSuccess) R.string.online else R.string.offline)
-                status.setTextColor(getColor(if (result.isSuccess) R.color.neon_blue else R.color.error))
+                status.setTextColor(getColor(if (result.isSuccess) R.color.gold_light else R.color.error))
                 result.onSuccess(onDone)
                 if (result.isFailure) showLeaderboardMessage(R.string.leaderboard_offline)
             }

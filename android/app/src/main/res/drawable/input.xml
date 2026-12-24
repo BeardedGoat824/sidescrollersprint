@@ -2,14 +2,14 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape>
-            <stroke android:width="4dp" android:color="#3300F3FF" />
+            <stroke android:width="4dp" android:color="#33FFC247" />
             <corners android:radius="8dp" />
         </shape>
     </item>
     <item android:left="2dp" android:top="2dp" android:right="2dp" android:bottom="2dp">
         <shape>
             <solid android:color="#80000000" />
-            <stroke android:width="2dp" android:color="@color/neon_blue" />
+            <stroke android:width="2dp" android:color="@color/gold_light" />
             <corners android:radius="5dp" />
         </shape>
     </item>
