@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Side Scroller Sprint</string>
-    <string name="title">SIDE\nSCROLLER\nSPRINT</string>
     <string name="edition">NEON EDITION</string>
     <string name="name_hint">ENTER CODENAME</string>
     <string name="start">INITIALIZE RUN</string>

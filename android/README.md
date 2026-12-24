@@ -14,7 +14,7 @@ coming, the same as on the web.
 | --- | --- |
 | `GameEngine.kt` | The rules: gravity, jumping, blocks, crashes, score. Same numbers as the web game, apart from the top speed. |
 | `GameView.kt` | Draws everything and runs the game once per screen refresh. |
-| `Scenery.kt` | Paints the art: sky, sun, city, track, blocks and the glow around the player. |
+| `Scenery.kt` | Loads the art, paints the sun, and adds the neon glow around the player and blocks. |
 | `Leaderboard.kt` | Global top 5, in the same Firebase database the web game used. |
 | `MainActivity.kt` | Menu, pause, countdown, crash and how-to-play screens. |
 
@@ -45,5 +45,8 @@ Actions):
 For every update you hand out, raise `versionCode` in `app/build.gradle.kts`.
 
 ## Credits
+
+Sky, city, track, blocks and logo: made with Google Flow. The untouched originals are in `art/flow/`
+on the `flow-art` branch; the game uses the cut-out versions in `app/src/main/res/drawable-nodpi/`.
 
 Orbitron font: SIL Open Font License, see `licenses/Orbitron-OFL.txt`.

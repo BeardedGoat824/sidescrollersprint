@@ -246,13 +246,16 @@ class GameEngine(private val random: Random = Random.Default) {
         const val HIT_PADDING = 10f
 
         const val MAX_STEP = 0.05f
-        const val SCROLL_PERIOD = 14400f
+        const val SCROLL_PERIOD = 28800f
 
         const val CYAN = 0xFF00F3FF.toInt()
         const val PINK = 0xFFFF00FF.toInt()
         const val PURPLE = 0xFFBC13FE.toInt()
         const val YELLOW = 0xFFFFE600.toInt()
         const val WHITE = 0xFFFFFFFF.toInt()
-        val OBSTACLE_COLORS = intArrayOf(PINK, CYAN, PURPLE, YELLOW)
+        const val ORANGE = 0xFFFF7A1A.toInt()
+
+        /** Not purple: that is the colour of the track, and blocks have to stand out. */
+        val OBSTACLE_COLORS = intArrayOf(PINK, CYAN, ORANGE, YELLOW)
     }
 }

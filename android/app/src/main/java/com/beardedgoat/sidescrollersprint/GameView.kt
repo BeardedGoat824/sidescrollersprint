@@ -16,7 +16,6 @@ import android.view.MotionEvent
 import android.view.View
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.CYAN
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.PLAYER_RADIUS
-import com.beardedgoat.sidescrollersprint.GameEngine.Companion.PURPLE
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.YELLOW
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import com.beardedgoat.sidescrollersprint.Scenery.Companion.MARGIN
@@ -211,10 +210,10 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         val floor = engine.floorY
         rect.set(0f, 0f, w, height / scale)
         canvas.drawBitmap(scenery.backdrop, null, rect, sprite)
-        drawStrip(canvas, scenery.farCity, Scenery.CITY_WIDTH, horizon - Scenery.FAR_CITY_HEIGHT, horizon, 0.05f)
-        drawStrip(canvas, scenery.nearCity, Scenery.CITY_WIDTH, horizon - Scenery.NEAR_CITY_HEIGHT, horizon, 0.1f)
+        drawStrip(canvas, scenery.farCity, Scenery.FAR_CITY_WIDTH, horizon - Scenery.FAR_CITY_HEIGHT, horizon, 0.05f)
+        drawStrip(canvas, scenery.nearCity, Scenery.NEAR_CITY_WIDTH, horizon - Scenery.NEAR_CITY_HEIGHT, horizon, 0.08f)
         drawGrid(canvas, w, floor)
-        drawStrip(canvas, scenery.ground, Scenery.GROUND_WIDTH, floor, height / scale, 1f)
+        drawStrip(canvas, scenery.track, Scenery.TRACK_WIDTH, floor, floor + Scenery.TRACK_HEIGHT, 1f)
         if (engine.phase == Phase.IDLE) return
 
         for (o in engine.obstacles) drawObstacle(canvas, scenery, o, floor)
