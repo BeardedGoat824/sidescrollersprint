@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="neon_blue">#00F3FF</color>
+    <color name="neon_pink">#FF00FF</color>
+    <color name="neon_purple">#BC13FE</color>
+    <color name="neon_yellow">#FFFF00</color>
+    <color name="background">#050011</color>
+    <color name="error">#FF4444</color>
+</resources>

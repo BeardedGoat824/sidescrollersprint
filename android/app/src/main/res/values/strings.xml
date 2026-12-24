@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Side Scroller Sprint</string>
+    <string name="title">SIDE SCROLLER SPRINT</string>
+    <string name="edition">NEON EDITION</string>
+    <string name="name_hint">ENTER CODENAME</string>
+    <string name="start">INITIALIZE RUN</string>
+    <string name="top_score">TOP SCORE: %1$d</string>
+    <string name="online">✓ SYSTEM ONLINE</string>
+    <string name="offline">✗ SYSTEM OFFLINE</string>
+    <string name="leaderboard_title">GLOBAL TOP 5</string>
+    <string name="leaderboard_loading">Loading data…</string>
+    <string name="leaderboard_empty">No scores yet</string>
+    <string name="leaderboard_offline">Can\'t reach the leaderboard</string>
+    <string name="about">About / How to play</string>
+    <string name="about_title">SYSTEM INFO</string>
+    <string name="about_text">Tap anywhere to jump over the blocks. The longer you last, the faster it gets.\n\nWhen you crash, your codename and score go to the public leaderboard, so pick a codename you don\'t mind other people seeing.</string>
+    <string name="close">CLOSE</string>
+    <string name="pause">Pause</string>
+    <string name="paused">PAUSED</string>
+    <string name="resume">RESUME</string>
+    <string name="menu">MENU</string>
+    <string name="game_over">SYSTEM FAILURE</string>
+    <string name="final_score">SCORE: %1$d</string>
+    <string name="new_record">NEW HIGH SCORE!</string>
+    <string name="reboot">TAP TO REBOOT</string>
+</resources>
