@@ -164,16 +164,11 @@
                 android:paddingEnd="24dp"
                 android:paddingBottom="8dp">
 
-                <com.beardedgoat.sidescrollersprint.GlitchTextView
-                    android:id="@+id/title"
-                    style="@style/Headline"
+                <ImageView
                     android:layout_width="match_parent"
-                    android:layout_height="184dp"
-                    android:autoSizeMaxTextSize="60sp"
-                    android:autoSizeTextType="uniform"
-                    android:letterSpacing="0.03"
-                    android:maxLines="3"
-                    android:text="@string/title" />
+                    android:layout_height="200dp"
+                    android:contentDescription="@string/app_name"
+                    android:src="@drawable/logo" />
 
                 <TextView
                     style="@style/Text"

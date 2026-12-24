@@ -1,61 +1,18 @@
 package com.beardedgoat.sidescrollersprint
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
 import android.widget.Button
-import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.roundToInt
-
-/** The title: chrome text with pink and blue ghosts, leaning back and forth. */
-class GlitchTextView(context: Context, attrs: AttributeSet? = null) : TextView(context, attrs) {
-    private var chrome: Shader? = null
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        chrome = LinearGradient(0f, 0f, 0f, h.toFloat(), CHROME, null, Shader.TileMode.CLAMP)
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val offset = 2 * resources.displayMetrics.density
-        val phase = (drawingTime % 1000) / 200f
-        val index = phase.toInt().coerceAtMost(4)
-        val degrees = LEAN[index] + (LEAN[index + 1] - LEAN[index]) * (phase - index)
-        val color = currentTextColor
-        canvas.save()
-        canvas.translate(0f, height / 2f)
-        canvas.skew(-Math.toRadians(degrees.toDouble()).toFloat(), 0f)
-        canvas.translate(0f, -height / 2f)
-        for ((ghost, shift) in listOf(GameEngine.CYAN to -offset, GameEngine.PINK to offset, color to 0f)) {
-            canvas.save()
-            canvas.translate(shift, shift)
-            // Set on the paint, not with setTextColor, which would ask for another redraw.
-            layout.paint.color = ghost
-            layout.paint.shader = if (ghost == color) chrome else null
-            canvas.translate(totalPaddingLeft.toFloat(), totalPaddingTop.toFloat())
-            layout.draw(canvas)
-            canvas.restore()
-        }
-        canvas.restore()
-        layout.paint.shader = null
-        if (ValueAnimator.areAnimatorsEnabled()) postInvalidateOnAnimation()
-    }
-
-    private companion object {
-        val LEAN = floatArrayOf(0f, -2f, 2f, -1f, 1f, 0f)
-        val CHROME = intArrayOf(Color.WHITE, 0xFF9DF6FF.toInt(), Color.WHITE, 0xFFFF9DF0.toInt())
-    }
-}
 
 /**
  * A glowing button with two corners cut off. Its colour is its text colour. The main button of a

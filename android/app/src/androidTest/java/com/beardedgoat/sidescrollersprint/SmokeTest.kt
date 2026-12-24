@@ -21,22 +21,35 @@ class SmokeTest {
     @Test fun playsARunFromStartToCrash() {
         MainActivity.leaderboard = Leaderboard("http://127.0.0.1:9") // stay off the real leaderboard
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<View>(R.id.start).performClick() }
-            scenario.waitFor("landing") { it.engine.grounded && it.engine.phase == Phase.RUNNING }
-            scenario.waitFor("the crash") { it.engine.phase == Phase.GAME_OVER }
-            scenario.onActivity { assertTrue(it.findViewById<View>(R.id.game_over_panel).isVisible) }
+            lateinit var activity: MainActivity
+            scenario.onActivity { activity = it }
+            val engine = activity.findViewById<GameView>(R.id.game).engine
+            onMain { activity.findViewById<View>(R.id.start).performClick() }
+            waitFor("landing", engine) { engine.grounded && engine.phase == Phase.RUNNING }
+            waitFor("the crash", engine) { engine.phase == Phase.GAME_OVER }
+            onMain { assertTrue(activity.findViewById<View>(R.id.game_over_panel).isVisible) }
         }
     }
 
+    /**
+     * Runs [work] between two frames. Not ActivityScenario.onActivity: that first waits for the app
+     * to be idle, and on a slow emulator a running game is never idle until it is over.
+     */
+    private fun onMain(work: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(work)
+
     /** Emulators can be slow, so this waits patiently instead of for a fixed time. */
-    private fun ActivityScenario<MainActivity>.waitFor(what: String, condition: (GameView) -> Boolean) {
+    private fun waitFor(what: String, engine: GameEngine, condition: () -> Boolean) {
         var done = false
+        var state = ""
         repeat(300) {
-            onActivity { done = condition(it.findViewById(R.id.game)) }
+            onMain {
+                done = condition()
+                state = "${engine.phase}, grounded ${engine.grounded}, speed ${engine.speed}, blocks ${engine.obstacles.size}"
+            }
             if (done) return
             Thread.sleep(100)
         }
-        fail("Gave up waiting for $what")
+        fail("Gave up waiting for $what: $state")
     }
 
     @Test fun soundFilesLoad() {
