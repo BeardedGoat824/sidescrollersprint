@@ -1,27 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Side Scroller Sprint</string>
-    <string name="title">SIDE SCROLLER SPRINT</string>
+    <string name="title">SIDE\nSCROLLER\nSPRINT</string>
     <string name="edition">NEON EDITION</string>
     <string name="name_hint">ENTER CODENAME</string>
     <string name="start">INITIALIZE RUN</string>
-    <string name="top_score">TOP SCORE: %1$d</string>
+    <string name="top_score">BEST: %1$d</string>
     <string name="online">✓ SYSTEM ONLINE</string>
     <string name="offline">✗ SYSTEM OFFLINE</string>
     <string name="leaderboard_title">GLOBAL TOP 5</string>
     <string name="leaderboard_loading">Loading data…</string>
     <string name="leaderboard_empty">No scores yet</string>
     <string name="leaderboard_offline">Can\'t reach the leaderboard</string>
-    <string name="about">About / How to play</string>
-    <string name="about_title">SYSTEM INFO</string>
-    <string name="about_text">Tap anywhere to jump over the blocks. The longer you last, the faster it gets.\n\nWhen you crash, your codename and score go to the public leaderboard, so pick a codename you don\'t mind other people seeing.</string>
+    <string name="about">HOW TO PLAY</string>
+    <string name="about_title">HOW TO PLAY</string>
+    <string name="about_text">Tap anywhere to jump over the blocks. Each block you clear is a point, and the longer you last, the faster it gets.\n\nWhen you crash, your codename and score go to the public leaderboard, so pick a codename you don\'t mind other people seeing.</string>
     <string name="close">CLOSE</string>
     <string name="pause">Pause</string>
     <string name="paused">PAUSED</string>
     <string name="resume">RESUME</string>
     <string name="menu">MENU</string>
     <string name="game_over">SYSTEM FAILURE</string>
-    <string name="final_score">SCORE: %1$d</string>
+    <string name="your_score">SCORE</string>
     <string name="new_record">NEW HIGH SCORE!</string>
-    <string name="reboot">TAP TO REBOOT</string>
+    <string name="reboot">RUN AGAIN</string>
+    <string name="sound_on">Sound is on. Tap to mute.</string>
+    <string name="sound_off">Sound is off. Tap to turn it on.</string>
 </resources>

@@ -2,12 +2,15 @@ package com.beardedgoat.sidescrollersprint
 
 import android.content.SharedPreferences
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -22,6 +25,7 @@ import androidx.core.view.updatePadding
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import java.io.IOException
 import java.util.concurrent.Executors
+import kotlin.math.max
 
 class MainActivity : ComponentActivity() {
 
@@ -35,10 +39,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var pausePanel: View
     private lateinit var gameOverPanel: View
     private lateinit var pauseButton: View
+    private lateinit var soundButton: ImageButton
+    private lateinit var countdown: TextView
     private lateinit var nameInput: EditText
     private lateinit var status: TextView
 
     private var gameOverAt = 0L
+    private var countdownLeft = 0
+    private val countDown = Runnable { showCountdown(countdownLeft - 1) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,13 +61,20 @@ class MainActivity : ComponentActivity() {
         pausePanel = findViewById(R.id.pause_panel)
         gameOverPanel = findViewById(R.id.game_over_panel)
         pauseButton = findViewById(R.id.pause)
+        soundButton = findViewById(R.id.sound)
+        countdown = findViewById(R.id.countdown)
         nameInput = findViewById(R.id.name)
         status = findViewById(R.id.status)
 
-        nameInput.setText(prefs.getString(KEY_NAME, ""))
+        game.playerName = prefs.getString(KEY_NAME, "").orEmpty()
+        nameInput.setText(game.playerName)
         setHighScore(prefs.getInt(KEY_HIGH_SCORE, 0))
+        setMuted(prefs.getBoolean(KEY_MUTED, false))
 
-        game.engine.onJump = sounds::playJump
+        game.engine.onJump = {
+            sounds.playJump()
+            game.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
         game.engine.onGameOver = ::onGameOver
 
         findViewById<View>(R.id.start).setOnClickListener { play() }
@@ -69,15 +84,16 @@ class MainActivity : ComponentActivity() {
         findViewById<View>(R.id.about_open).setOnClickListener { about.isVisible = true }
         findViewById<View>(R.id.about_close).setOnClickListener { about.isVisible = false }
         pauseButton.setOnClickListener { pause() }
-        findViewById<View>(R.id.resume).setOnClickListener { resumeGame() }
+        soundButton.setOnClickListener { setMuted(!sounds.muted) }
+        findViewById<View>(R.id.resume).setOnClickListener { showCountdown(3) }
         findViewById<View>(R.id.pause_menu).setOnClickListener { showMenu() }
         findViewById<View>(R.id.game_over_menu).setOnClickListener { showMenu() }
-        gameOverPanel.setOnClickListener { reboot() }
+        findViewById<View>(R.id.retry).setOnClickListener { reboot() }
 
         onBackPressedDispatcher.addCallback(this) {
             when {
                 about.isVisible -> about.isVisible = false
-                game.engine.phase == Phase.RUNNING -> pause()
+                game.engine.phase == Phase.RUNNING || countdown.isVisible -> pause()
                 game.engine.phase != Phase.IDLE -> showMenu()
                 else -> finish()
             }
@@ -86,9 +102,10 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { _, insets ->
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            game.leftInset = cutout.left
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            game.topInset = cutout.top
             for (id in intArrayOf(R.id.menu, R.id.about, R.id.pause_panel, R.id.game_over_panel, R.id.hud)) {
-                findViewById<View>(id).updatePadding(cutout.left, cutout.top, cutout.right, cutout.bottom)
+                findViewById<View>(id).updatePadding(cutout.left, cutout.top, cutout.right, max(cutout.bottom, keyboard.bottom))
             }
             insets
         }
@@ -111,12 +128,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Puts one panel over the game, or none while playing. */
+    private fun show(panel: View?) {
+        countdown.removeCallbacks(countDown)
+        for (each in listOf(menu, pausePanel, gameOverPanel, countdown)) each.isVisible = each === panel
+        pauseButton.isVisible = panel == null
+        soundButton.isVisible = panel != null && panel !== countdown
+        game.keepScreenOn = panel == null || panel === countdown
+    }
+
     private fun startRun() {
-        menu.isVisible = false
-        gameOverPanel.isVisible = false
-        pausePanel.isVisible = false
-        pauseButton.isVisible = true
-        game.keepScreenOn = true
+        show(null)
         game.requestFocus()
         game.startRun()
     }
@@ -127,48 +149,61 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pause() {
-        if (game.engine.phase != Phase.RUNNING) return
+        if (game.engine.phase != Phase.RUNNING && !countdown.isVisible) return
         game.engine.pause()
-        pauseButton.isVisible = false
-        pausePanel.isVisible = true
-        game.keepScreenOn = false
+        show(pausePanel)
     }
 
-    private fun resumeGame() {
-        pausePanel.isVisible = false
-        pauseButton.isVisible = true
-        game.keepScreenOn = true
-        game.requestFocus()
-        game.resumeRun()
+    /** Three, two, one, so nobody resumes straight into a block. */
+    private fun showCountdown(from: Int) {
+        if (from == 0) {
+            show(null)
+            game.requestFocus()
+            game.resumeRun()
+            return
+        }
+        show(countdown)
+        countdownLeft = from
+        countdown.text = from.toString()
+        countdown.postDelayed(countDown, COUNTDOWN_STEP_MS)
     }
 
     private fun showMenu() {
-        game.engine.quit()
-        game.keepScreenOn = false
-        pauseButton.isVisible = false
-        pausePanel.isVisible = false
-        gameOverPanel.isVisible = false
-        menu.isVisible = true
+        game.quitRun()
+        show(menu)
         loadLeaderboard()
     }
 
     private fun onGameOver(score: Int) {
         sounds.playGameOver()
+        game.performHapticFeedback(
+            if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS,
+        )
         gameOverAt = SystemClock.uptimeMillis()
         val isRecord = score > game.highScore
         if (isRecord) setHighScore(score)
 
-        findViewById<TextView>(R.id.final_score).text = getString(R.string.final_score, score)
+        findViewById<TextView>(R.id.final_score).text = score.toString()
+        findViewById<TextView>(R.id.final_best).text = getString(R.string.top_score, game.highScore)
         findViewById<View>(R.id.new_record).isVisible = isRecord
-        pauseButton.isVisible = false
-        gameOverPanel.isVisible = true
-        game.keepScreenOn = false
+        findViewById<View>(R.id.final_best).isVisible = !isRecord
+        show(gameOverPanel)
+        // Fade in slowly enough to see what happened.
+        gameOverPanel.alpha = 0f
+        gameOverPanel.animate().alpha(1f).setStartDelay(250).setDuration(250)
 
         val name = game.playerName
         online({
             leaderboard.submit(name, score)
             leaderboard.top(LEADERBOARD_SIZE)
         }, onDone = ::showLeaderboard)
+    }
+
+    private fun setMuted(muted: Boolean) {
+        prefs.edit { putBoolean(KEY_MUTED, muted) }
+        sounds.muted = muted
+        soundButton.setImageResource(if (muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on)
+        soundButton.contentDescription = getString(if (muted) R.string.sound_off else R.string.sound_on)
     }
 
     private fun setHighScore(score: Int) {
@@ -210,9 +245,13 @@ class MainActivity : ComponentActivity() {
         if (entries.isEmpty()) return showLeaderboardMessage(R.string.leaderboard_empty)
         for (rows in leaderboardRows) {
             rows.removeAllViews()
-            for (entry in entries) {
+            for ((i, entry) in entries.withIndex()) {
                 val row = layoutInflater.inflate(R.layout.leaderboard_row, rows, false)
+                val rank = row.findViewById<TextView>(R.id.row_rank)
+                rank.text = (i + 1).toString()
+                rank.setTextColor(getColor(RANK_COLORS.getOrElse(i) { R.color.text_dim }))
                 row.findViewById<TextView>(R.id.row_name).text = entry.name
+                row.isActivated = entry.name == game.playerName
                 row.findViewById<TextView>(R.id.row_score).text = entry.score.toString()
                 rows.addView(row)
             }
@@ -226,6 +265,7 @@ class MainActivity : ComponentActivity() {
             if (rows.tag != null) continue
             rows.removeAllViews()
             val row = layoutInflater.inflate(R.layout.leaderboard_row, rows, false)
+            row.findViewById<View>(R.id.row_rank).isVisible = false
             row.findViewById<TextView>(R.id.row_name).setText(message)
             rows.addView(row)
         }
@@ -238,7 +278,7 @@ class MainActivity : ComponentActivity() {
         when (keyCode) {
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A ->
                 if (phase == Phase.RUNNING) {
-                    if (event.repeatCount == 0) game.engine.jump()
+                    if (event.repeatCount == 0) game.jump()
                     return true
                 } else if (phase == Phase.GAME_OVER) {
                     reboot()
@@ -248,8 +288,8 @@ class MainActivity : ComponentActivity() {
                 if (phase == Phase.RUNNING) {
                     pause()
                     return true
-                } else if (phase == Phase.PAUSED) {
-                    resumeGame()
+                } else if (phase == Phase.PAUSED && !countdown.isVisible) {
+                    showCountdown(3)
                     return true
                 }
         }
@@ -288,7 +328,10 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val KEY_NAME = "name"
         private const val KEY_HIGH_SCORE = "highScore"
+        private const val KEY_MUTED = "muted"
         private const val LEADERBOARD_SIZE = 5
+        private const val COUNTDOWN_STEP_MS = 500L
+        private val RANK_COLORS = listOf(R.color.gold, R.color.silver, R.color.bronze)
 
         /** Tests replace this so they never write to the real leaderboard. */
         internal var leaderboard = Leaderboard()

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Dims the moving game behind the menu just enough to read the text. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <gradient
-        android:type="radial"
-        android:gradientRadius="60%p"
-        android:startColor="#1A0B2E"
-        android:endColor="#000000" />
+        android:angle="270"
+        android:startColor="#40050011"
+        android:centerColor="#80050011"
+        android:endColor="#E6050011" />
 </shape>

@@ -4,14 +4,19 @@ The original jump-over-the-blocks game (the December 3, 2025 version of `index.h
 `ff2eabc`) as a native Kotlin app. It is not a web page in a wrapper: the physics, drawing, sound
 and leaderboard are all native code. Works on Android 8.0 and newer.
 
+It is played with the phone upright. An upright screen shows less of the track ahead than the web
+game did, so the top speed is lower there: you always get at least 0.72 seconds to see a block
+coming, the same as on the web.
+
 ## Where things are
 
 | File | What it does |
 | --- | --- |
-| `GameEngine.kt` | The rules: gravity, jumping, blocks, crashes, score. Same numbers as the web game. |
+| `GameEngine.kt` | The rules: gravity, jumping, blocks, crashes, score. Same numbers as the web game, apart from the top speed. |
 | `GameView.kt` | Draws everything and runs the game once per screen refresh. |
+| `Scenery.kt` | Paints the art: sky, sun, city, track, blocks and the glow around the player. |
 | `Leaderboard.kt` | Global top 5, in the same Firebase database the web game used. |
-| `MainActivity.kt` | Menu, pause, crash and about screens. |
+| `MainActivity.kt` | Menu, pause, countdown, crash and how-to-play screens. |
 
 They are in `app/src/main/java/com/beardedgoat/sidescrollersprint/`. To change the difficulty,
 edit the numbers at the bottom of `GameEngine.kt`.
