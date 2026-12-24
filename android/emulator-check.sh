@@ -25,3 +25,14 @@ if ! adb shell pidof $APP; then
     grep -A30 "FATAL EXCEPTION" $OUT/logcat.txt
     exit 1
 fi
+
+# Needs a song in app/src/main/assets/music/ whose name starts with "menu-".
+PID=$(adb shell pidof $APP)
+players() { adb shell dumpsys audio | grep AudioPlaybackConfiguration | grep "/$PID "; }
+echo "Music on the menu, then after leaving the app:"
+players
+players | grep -q state:started || { echo "The menu music isn't playing"; exit 1; }
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+players || true
+if players | grep -q state:started; then echo "The music kept playing after leaving the app"; exit 1; fi

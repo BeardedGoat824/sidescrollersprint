@@ -1,7 +1,9 @@
 package com.beardedgoat.sidescrollersprint
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -31,6 +33,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var sounds: Sounds
+    internal lateinit var music: Music
     private val network = Executors.newSingleThreadExecutor()
 
     private lateinit var game: GameView
@@ -54,6 +57,7 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         prefs = getSharedPreferences("game", MODE_PRIVATE)
         sounds = Sounds(this)
+        music = Music(this, songs(this))
 
         game = findViewById(R.id.game)
         menu = findViewById(R.id.menu)
@@ -108,6 +112,7 @@ class MainActivity : ComponentActivity() {
         }
         hideSystemBars()
         loadLeaderboard()
+        music.playMenu()
     }
 
     // ---- Moving between screens ----
@@ -138,6 +143,7 @@ class MainActivity : ComponentActivity() {
         show(null)
         game.requestFocus()
         game.startRun()
+        music.playRun()
     }
 
     private fun reboot() {
@@ -148,6 +154,7 @@ class MainActivity : ComponentActivity() {
     private fun pause() {
         if (game.engine.phase != Phase.RUNNING && !countdown.isVisible) return
         game.engine.pause()
+        music.hold()
         show(pausePanel)
     }
 
@@ -157,6 +164,7 @@ class MainActivity : ComponentActivity() {
             show(null)
             game.requestFocus()
             game.resumeRun()
+            music.carryOn()
             return
         }
         show(countdown)
@@ -167,12 +175,14 @@ class MainActivity : ComponentActivity() {
 
     private fun showMenu() {
         game.quitRun()
+        music.playMenu()
         show(menu)
         loadLeaderboard()
     }
 
     private fun onGameOver(score: Int) {
         sounds.playGameOver()
+        music.playCrash()
         game.performHapticFeedback(
             if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS,
         )
@@ -199,6 +209,7 @@ class MainActivity : ComponentActivity() {
     private fun setMuted(muted: Boolean) {
         prefs.edit { putBoolean(KEY_MUTED, muted) }
         sounds.muted = muted
+        music.muted = muted
         soundButton.setImageResource(if (muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on)
         soundButton.contentDescription = getString(if (muted) R.string.sound_off else R.string.sound_on)
     }
@@ -309,17 +320,20 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         pause()
         sounds.pause()
+        music.leaveApp()
     }
 
     override fun onResume() {
         super.onResume()
         sounds.resume()
+        music.returnToApp()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         network.shutdown()
         sounds.release()
+        music.release()
     }
 
     companion object {
@@ -332,5 +346,8 @@ class MainActivity : ComponentActivity() {
 
         /** Tests replace this so they never write to the real leaderboard. */
         internal var leaderboard = Leaderboard()
+
+        /** Tests replace this too, because builds on GitHub have no songs. */
+        internal var songs: (Context) -> List<Uri> = Music::bundledSongs
     }
 }

@@ -9,3 +9,6 @@ local.properties
 keystore.properties
 *.jks
 *.keystore
+
+# The soundtrack is private and this project is public. See "The music" in README.md.
+app/src/main/assets/music/

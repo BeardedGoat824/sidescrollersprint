@@ -11,7 +11,9 @@ import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.net.toUri
 import androidx.core.view.isVisible
+import androidx.media3.common.Player
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -50,6 +52,8 @@ class MainActivityTest {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         // Nothing listens here, so the tests never touch the real leaderboard.
         MainActivity.leaderboard = Leaderboard("http://127.0.0.1:9")
+        // Pretend songs: a simulated phone can't play them, but the app still picks and starts them.
+        MainActivity.songs = { listOf("menu-a", "run-a", "run-b", "run-c", "crash-a").map { "file:///none/$it.mp3".toUri() } }
         RuntimeEnvironment.getApplication().getSharedPreferences("game", Context.MODE_PRIVATE).edit().clear().commit()
         activity = controller.setup().get()
         passTime(32)
@@ -146,6 +150,89 @@ class MainActivityTest {
         view(R.id.sound).performClick()
         val again = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         assertEquals(again.getString(R.string.sound_off), again.findViewById<View>(R.id.sound).contentDescription)
+    }
+
+    private val song get() = activity.music.player.currentMediaItem?.localConfiguration?.uri?.lastPathSegment
+    private val songRepeats get() = activity.music.player.repeatMode == Player.REPEAT_MODE_ONE
+    private val musicOn get() = activity.music.player.playWhenReady
+
+    private fun crash() {
+        while (engine.phase == Phase.RUNNING) passTime(16)
+    }
+
+    @Test fun `each screen has its own song`() {
+        assertEquals("menu-a.mp3", song)
+        assertTrue(songRepeats)
+        assertTrue(musicOn)
+
+        startAs("goat")
+        val runs = mutableListOf(song)
+        repeat(3) {
+            assertTrue(songRepeats)
+            crash()
+            assertEquals("crash-a.mp3", song)
+            assertFalse("the crash song plays once", songRepeats)
+            passTime(600)
+            view(R.id.retry).performClick()
+            runs += song
+        }
+        assertEquals("every song gets a turn", setOf("run-a.mp3", "run-b.mp3", "run-c.mp3"), runs.take(3).toSet())
+        assertEquals("then they start over", runs[0], runs[3])
+
+        activity.onBackPressedDispatcher.onBackPressed()
+        view(R.id.pause_menu).performClick()
+        assertEquals("menu-a.mp3", song)
+        assertTrue(musicOn)
+    }
+
+    @Test fun `music waits while the run is paused`() {
+        startAs("goat")
+        passTime(500)
+        val before = song
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertFalse(musicOn)
+        view(R.id.sound).performClick() // off and on again must not start it early
+        view(R.id.sound).performClick()
+        assertFalse(musicOn)
+        view(R.id.resume).performClick()
+        passTime(1000)
+        assertFalse("silent during the countdown", musicOn)
+        passTime(600)
+        assertTrue(musicOn)
+        assertEquals("the same song carries on", before, song)
+    }
+
+    @Test fun `music stops when leaving the app`() {
+        controller.pause()
+        assertFalse(musicOn)
+        controller.resume()
+        assertTrue(musicOn)
+
+        startAs("goat")
+        passTime(500)
+        controller.pause()
+        controller.resume()
+        assertFalse("still paused after coming back", musicOn)
+    }
+
+    @Test fun `the sound button silences the music everywhere`() {
+        view(R.id.sound).performClick()
+        assertFalse(musicOn)
+        startAs("goat")
+        assertFalse(musicOn)
+        crash()
+        assertFalse(musicOn)
+        view(R.id.sound).performClick()
+        assertTrue(musicOn)
+    }
+
+    @Test fun `works without any songs`() {
+        MainActivity.songs = { emptyList() }
+        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        startAs("goat")
+        crash()
+        assertEquals(null, song)
+        assertTrue(view(R.id.game_over_panel).isVisible)
     }
 
     @Test fun `back button pauses, then goes to the menu`() {

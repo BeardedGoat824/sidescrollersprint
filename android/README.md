@@ -16,6 +16,7 @@ coming, the same as on the web.
 | `GameView.kt` | Draws everything and runs the game once per screen refresh. |
 | `Scenery.kt` | Loads the art and adds the glow around the goat and the boxes. |
 | `Leaderboard.kt` | Global top 5, in the same Firebase database the web game used. |
+| `Music.kt` | Plays the soundtrack: one song per screen, and a different one each run. |
 | `MainActivity.kt` | Menu, pause, countdown, crash and how-to-play screens. |
 
 They are in `app/src/main/java/com/beardedgoat/sidescrollersprint/`. To change the difficulty,
@@ -43,6 +44,23 @@ Actions):
 - `SIGNING_KEY_PASSWORD`: the `storePassword` from `keystore.properties`
 
 For every update you hand out, raise `versionCode` in `app/build.gradle.kts`.
+
+## The music
+
+The songs are private and this project is public, so they aren't here and Git ignores their folder.
+The app works without them, just without music. That includes the APK that GitHub builds.
+
+To build the app with music, put MP3s in `app/src/main/assets/music/`. The start of each file name
+says where the song plays:
+
+- `menu-….mp3`: the menu, over and over.
+- `run-….mp3`: the runs, a different one each time. Add as many as you like.
+- `crash-….mp3`: the crash screen, once.
+
+Use MP3 for songs that repeat, not OGG: the player leaves a few milliseconds of extra sound at the
+end of an OGG. To convert one that is already cut to repeat:
+
+    ffmpeg -i loop.ogg -map 0:a -map_metadata -1 -c:a libmp3lame -q:a 0 run-name.mp3
 
 ## The art
 
