@@ -8,17 +8,21 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
-import com.beardedgoat.sidescrollersprint.GameEngine.Companion.CYAN
+import com.beardedgoat.sidescrollersprint.GameEngine.Companion.BLOOD
+import com.beardedgoat.sidescrollersprint.GameEngine.Companion.BONE
+import com.beardedgoat.sidescrollersprint.GameEngine.Companion.GOLD
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.PLAYER_RADIUS
-import com.beardedgoat.sidescrollersprint.GameEngine.Companion.YELLOW
+import com.beardedgoat.sidescrollersprint.GameEngine.Companion.POISON
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import com.beardedgoat.sidescrollersprint.Scenery.Companion.MARGIN
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -55,18 +59,18 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sprite = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.5f }
+    private val stripePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val buttonLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = JUMP_GREEN
+        color = POISON
     }
-    private val scoreText = text(R.font.orbitron_black, 84f, Color.WHITE, glow = 14f, glowColor = GameEngine.PINK)
-    private val nameText = text(R.font.orbitron_bold, 21f, CYAN, glow = 6f).apply { textAlign = Paint.Align.LEFT }
-    private val bestText = text(R.font.orbitron_bold, 17f, 0xFFE0D0F0.toInt()).apply { textAlign = Paint.Align.LEFT }
-    private val recordText = text(R.font.orbitron_black, 24f, YELLOW, glow = 8f)
-    private val hintText = text(R.font.orbitron_bold, 25f, Color.WHITE, glow = 8f, glowColor = CYAN)
-    private val jumpText = text(R.font.orbitron_black, 32f, JUMP_GREEN).apply { letterSpacing = 0.15f }
-    private val gridLines = FloatArray((GRID_ROWS + GRID_COLUMNS) * 4)
+    private val scoreText = text(84f, BONE, glow = 14f, glowColor = BLOOD)
+    private val nameText = text(21f, GOLD, glow = 6f).apply { textAlign = Paint.Align.LEFT }
+    private val bestText = text(17f, BONE).apply { textAlign = Paint.Align.LEFT }
+    private val recordText = text(24f, POISON, glow = 8f)
+    private val hintText = text(25f, BONE, glow = 8f, glowColor = BLOOD)
+    private val jumpText = text(34f, POISON).apply { letterSpacing = 0.15f }
+    private val stripes = Path()
     private val rect = RectF()
 
     init {
@@ -75,9 +79,9 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         defaultFocusHighlightEnabled = false
     }
 
-    private fun text(font: Int, size: Float, color: Int, glow: Float = 0f, glowColor: Int = color) =
+    private fun text(size: Float, color: Int, glow: Float = 0f, glowColor: Int = color) =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = resources.getFont(font)
+            typeface = resources.getFont(R.font.rye)
             textSize = size
             textAlign = Paint.Align.CENTER
             this.color = color
@@ -186,7 +190,7 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         horizon = floor - worldHeight * 0.2f
         engine.resize(worldWidth, floor, PLAYER_X)
         scenery = Scenery(resources, scale, worldWidth, worldHeight, floor, horizon)
-        gridPaint.shader = LinearGradient(0f, horizon, 0f, floor, 0x40BC13FE, 0xB0BC13FE.toInt(), Shader.TileMode.CLAMP)
+        stripePaint.shader = LinearGradient(0f, horizon, 0f, floor, 0xFF2A0810.toInt(), 0xFF480D1A.toInt(), Shader.TileMode.CLAMP)
     }
 
     // ---- Drawing ----
@@ -210,10 +214,10 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         val floor = engine.floorY
         rect.set(0f, 0f, w, height / scale)
         canvas.drawBitmap(scenery.backdrop, null, rect, sprite)
-        drawStrip(canvas, scenery.farCity, Scenery.FAR_CITY_WIDTH, horizon - Scenery.FAR_CITY_HEIGHT, horizon, 0.05f)
-        drawStrip(canvas, scenery.nearCity, Scenery.NEAR_CITY_WIDTH, horizon - Scenery.NEAR_CITY_HEIGHT, horizon, 0.08f)
-        drawGrid(canvas, w, floor)
-        drawStrip(canvas, scenery.track, Scenery.TRACK_WIDTH, floor, floor + Scenery.TRACK_HEIGHT, 1f)
+        drawStrip(canvas, scenery.farFair, Scenery.FAR_FAIR_WIDTH, horizon - Scenery.FAR_FAIR_HEIGHT, horizon, 0.05f)
+        drawStrip(canvas, scenery.nearFair, Scenery.NEAR_FAIR_WIDTH, horizon - Scenery.NEAR_FAIR_HEIGHT, horizon, 0.08f)
+        drawStripes(canvas, w, floor)
+        drawStrip(canvas, scenery.stage, Scenery.STAGE_WIDTH, floor, floor + Scenery.STAGE_HEIGHT, 1f)
         if (engine.phase == Phase.IDLE) return
 
         for (o in engine.obstacles) drawObstacle(canvas, scenery, o, floor)
@@ -236,25 +240,21 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         }
     }
 
-    private fun drawGrid(canvas: Canvas, w: Float, floor: Float) {
-        var i = 0
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
-            gridLines[i++] = x1
-            gridLines[i++] = y1
-            gridLines[i++] = x2
-            gridLines[i++] = y2
+    /** Circus stripes on the ground that run towards you as the goat runs past. */
+    private fun drawStripes(canvas: Canvas, w: Float, floor: Float) {
+        val offset = engine.scroll * 0.5f % (2 * STRIPE)
+        val farEdge = w / 2 / STRIPE_FAR // stripes are narrower at the horizon, so more of them fit
+        stripes.rewind()
+        var x = -(ceil(farEdge / (2 * STRIPE)) * 2 * STRIPE) - offset
+        while (x < farEdge) {
+            stripes.moveTo(w / 2 + x * STRIPE_FAR, horizon)
+            stripes.lineTo(w / 2 + (x + STRIPE) * STRIPE_FAR, horizon)
+            stripes.lineTo(w / 2 + x + STRIPE, floor)
+            stripes.lineTo(w / 2 + x, floor)
+            stripes.close()
+            x += 2 * STRIPE
         }
-        for (row in 0 until GRID_ROWS) {
-            val t = row / GRID_ROWS.toFloat()
-            val y = horizon + (floor - horizon) * t * t
-            line(0f, y, w, y)
-        }
-        val offset = engine.scroll * 0.5f % 100
-        for (column in 0 until GRID_COLUMNS) {
-            val x = (column - GRID_COLUMNS / 2) * 100 - offset
-            line(w / 2 + x * 0.4f, horizon, w / 2 + x, floor)
-        }
-        canvas.drawLines(gridLines, gridPaint)
+        canvas.drawPath(stripes, stripePaint)
     }
 
     private fun drawObstacle(canvas: Canvas, scenery: Scenery, o: GameEngine.Obstacle, floor: Float) {
@@ -277,10 +277,12 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
 
         canvas.save()
         canvas.rotate((engine.velocityY * 0.02f).coerceIn(-12f, 12f), x, y)
-        val halfWidth = Scenery.PLAYER_WIDTH / 2 + MARGIN
-        val feet = y + PLAYER_RADIUS
-        rect.set(x - halfWidth, feet - Scenery.PLAYER_HEIGHT - MARGIN, x + halfWidth, feet + MARGIN)
-        canvas.drawBitmap(scenery.player, null, rect, sprite)
+        val halfWidth = Scenery.GOAT_WIDTH / 2 + MARGIN
+        val feet = y + PLAYER_RADIUS + 1
+        rect.set(x - halfWidth, feet - Scenery.GOAT_HEIGHT - MARGIN, x + halfWidth, feet + MARGIN)
+        // The steps follow the track, so the hooves keep up as the run gets faster.
+        val step = (engine.scroll / Scenery.GOAT_STRIDE * Scenery.GOAT_STEPS).toInt() % Scenery.GOAT_STEPS
+        canvas.drawBitmap(scenery.goat[if (engine.grounded) step else Scenery.GOAT_STEPS], null, rect, sprite)
         canvas.restore()
     }
 
@@ -289,14 +291,14 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         val halfWidth = min(w * 0.38f, 260f)
         val middle = floor + (height / scale - floor) * 0.55f
         rect.set(w / 2 - halfWidth, middle - 42, w / 2 + halfWidth, middle + 42)
-        fill.color = if (pressed) JUMP_GREEN else 0xE6052412.toInt()
+        fill.color = if (pressed) POISON else 0xE6142108.toInt()
         canvas.drawRoundRect(rect, 42f, 42f, fill)
         for ((thickness, alpha) in GLOW) {
             buttonLine.strokeWidth = thickness
             buttonLine.alpha = alpha
             canvas.drawRoundRect(rect, 42f, 42f, buttonLine)
         }
-        jumpText.color = if (pressed) Color.BLACK else JUMP_GREEN
+        jumpText.color = if (pressed) Color.BLACK else POISON
         canvas.drawText("JUMP", w / 2, middle - (jumpText.ascent() + jumpText.descent()) / 2, jumpText)
     }
 
@@ -325,12 +327,13 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         const val MIN_WORLD_HEIGHT = 860f
         const val PLAYER_X = 100f
 
-        const val GRID_ROWS = 9
-        const val GRID_COLUMNS = 60
+        /** How wide a stripe is at the goat's feet, and how much narrower at the horizon. */
+        const val STRIPE = 100f
+        const val STRIPE_FAR = 0.4f
+
         const val POP_TIME = 0.2f
         const val SHAKE_TIME = 0.4f
 
-        const val JUMP_GREEN = 0xFF2BFF6A.toInt()
         val GLOW = listOf(12f to 25, 7f to 45, 3f to 255)
     }
 }

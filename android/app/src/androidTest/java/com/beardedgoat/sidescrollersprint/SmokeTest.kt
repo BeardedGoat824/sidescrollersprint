@@ -52,12 +52,11 @@ class SmokeTest {
         fail("Gave up waiting for $what: $state")
     }
 
-    @Test fun soundFilesLoad() {
+    @Test fun soundFileLoads() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val pool = SoundPool.Builder().build()
-        val loaded = CountDownLatch(2)
+        val loaded = CountDownLatch(1)
         pool.setOnLoadCompleteListener { _, _, status -> if (status == 0) loaded.countDown() }
-        pool.load(context, R.raw.jump, 1)
         pool.load(context, R.raw.gameover, 1)
         assertTrue(loaded.await(10, TimeUnit.SECONDS))
         pool.release()

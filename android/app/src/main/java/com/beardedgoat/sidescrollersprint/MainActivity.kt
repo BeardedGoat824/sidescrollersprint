@@ -71,10 +71,7 @@ class MainActivity : ComponentActivity() {
         setHighScore(prefs.getInt(KEY_HIGH_SCORE, 0))
         setMuted(prefs.getBoolean(KEY_MUTED, false))
 
-        game.engine.onJump = {
-            sounds.playJump()
-            game.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        }
+        game.engine.onJump = { game.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
         game.engine.onGameOver = ::onGameOver
 
         findViewById<View>(R.id.start).setOnClickListener { play() }
@@ -229,7 +226,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 status.setText(if (result.isSuccess) R.string.online else R.string.offline)
-                status.setTextColor(getColor(if (result.isSuccess) R.color.neon_blue else R.color.error))
+                status.setTextColor(getColor(if (result.isSuccess) R.color.gold_light else R.color.error))
                 result.onSuccess(onDone)
                 if (result.isFailure) showLeaderboardMessage(R.string.leaderboard_offline)
             }

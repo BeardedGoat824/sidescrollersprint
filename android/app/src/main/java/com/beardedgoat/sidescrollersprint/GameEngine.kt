@@ -104,7 +104,7 @@ class GameEngine(private val random: Random = Random.Default) {
         if (phase != Phase.RUNNING || !grounded) return
         velocityY = -JUMP_FORCE
         grounded = false
-        burst(playerX, playerY + PLAYER_RADIUS, 8, CYAN)
+        burst(playerX, playerY + PLAYER_RADIUS, 8, POISON)
         onJump()
     }
 
@@ -128,8 +128,8 @@ class GameEngine(private val random: Random = Random.Default) {
         maybeSpawn(dt)
         if (updateObstacles(dt)) {
             phase = Phase.GAME_OVER
-            burst(playerX, playerY, 24, PINK, force = 5f)
-            burst(playerX, playerY, 12, WHITE, force = 5f)
+            burst(playerX, playerY, 24, BLOOD, force = 5f)
+            burst(playerX, playerY, 12, BONE, force = 5f)
             onGameOver(score)
             return
         }
@@ -143,7 +143,7 @@ class GameEngine(private val random: Random = Random.Default) {
 
         trailTimer += dt
         if (trailTimer > 0.05f) {
-            burst(playerX - 10, playerY + 10, 1, CYAN)
+            burst(playerX - 10, playerY + 10, 1, POISON)
             trailTimer = 0f
         }
 
@@ -151,7 +151,7 @@ class GameEngine(private val random: Random = Random.Default) {
         if (playerY >= floor) {
             playerY = floor
             velocityY = 0f
-            if (!grounded) burst(playerX, playerY + PLAYER_RADIUS, 5, WHITE)
+            if (!grounded) burst(playerX, playerY + PLAYER_RADIUS, 5, BONE)
             grounded = true
         } else {
             grounded = false
@@ -183,7 +183,7 @@ class GameEngine(private val random: Random = Random.Default) {
             if (!o.passed && o.x + o.w < playerX - PLAYER_RADIUS) {
                 o.passed = true
                 score++
-                burst(playerX, playerY - 40, 5, YELLOW)
+                burst(playerX, playerY - 40, 5, GOLD)
             }
             if (o.x + o.w < 0) iterator.remove()
         }
@@ -248,14 +248,14 @@ class GameEngine(private val random: Random = Random.Default) {
         const val MAX_STEP = 0.05f
         const val SCROLL_PERIOD = 28800f
 
-        const val CYAN = 0xFF00F3FF.toInt()
-        const val PINK = 0xFFFF00FF.toInt()
-        const val PURPLE = 0xFFBC13FE.toInt()
-        const val YELLOW = 0xFFFFE600.toInt()
-        const val WHITE = 0xFFFFFFFF.toInt()
-        const val ORANGE = 0xFFFF7A1A.toInt()
+        const val POISON = 0xFFA8FF3E.toInt()
+        const val BLOOD = 0xFFFF2A3C.toInt()
+        const val GOLD = 0xFFFFC247.toInt()
+        const val BONE = 0xFFF4E7CB.toInt()
+        const val EMBER = 0xFFFF7A1A.toInt()
+        const val VIOLET = 0xFFC45CFF.toInt()
 
-        /** Not purple: that is the colour of the track, and blocks have to stand out. */
-        val OBSTACLE_COLORS = intArrayOf(PINK, CYAN, ORANGE, YELLOW)
+        /** Not green: that is the goat's colour. */
+        val OBSTACLE_COLORS = intArrayOf(BLOOD, EMBER, GOLD, VIOLET)
     }
 }

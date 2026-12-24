@@ -14,7 +14,7 @@
         android:id="@+id/pause_panel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#B3050011"
+        android:background="#B3080306"
         android:clickable="true"
         android:visibility="gone">
 
@@ -32,20 +32,20 @@
                 style="@style/Headline"
                 android:layout_width="match_parent"
                 android:layout_marginBottom="20dp"
-                android:shadowColor="@color/neon_blue"
+                android:shadowColor="@color/gold_light"
                 android:text="@string/paused"
-                android:textColor="@color/neon_blue" />
+                android:textColor="@color/gold_light" />
 
-            <com.beardedgoat.sidescrollersprint.NeonButton
+            <com.beardedgoat.sidescrollersprint.TicketButton
                 android:id="@+id/resume"
-                style="@style/NeonButton"
+                style="@style/TicketButton"
                 android:layout_width="match_parent"
                 android:text="@string/resume"
                 app:solid="true" />
 
-            <com.beardedgoat.sidescrollersprint.NeonButton
+            <com.beardedgoat.sidescrollersprint.TicketButton
                 android:id="@+id/pause_menu"
-                style="@style/NeonButton.Small"
+                style="@style/TicketButton.Small"
                 android:layout_width="match_parent"
                 android:layout_marginTop="8dp"
                 android:text="@string/menu" />
@@ -56,7 +56,7 @@
         android:id="@+id/game_over_panel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#CC050011"
+        android:background="#CC080306"
         android:fillViewport="true"
         android:scrollbars="none"
         android:visibility="gone">
@@ -82,9 +82,9 @@
                     android:autoSizeMaxTextSize="40sp"
                     android:autoSizeTextType="uniform"
                     android:maxLines="1"
-                    android:shadowColor="#FF0040"
+                    android:shadowColor="#C4142A"
                     android:text="@string/game_over"
-                    android:textColor="#FF4D6D" />
+                    android:textColor="#FF3B45" />
 
                 <TextView
                     style="@style/Text"
@@ -98,35 +98,35 @@
                     android:id="@+id/final_score"
                     style="@style/Headline"
                     android:includeFontPadding="false"
-                    android:shadowColor="@color/neon_pink"
+                    android:shadowColor="@color/blood"
                     android:textSize="88sp" />
 
                 <TextView
                     android:id="@+id/new_record"
                     style="@style/Text"
-                    android:shadowColor="@color/neon_yellow"
+                    android:shadowColor="@color/poison"
                     android:shadowRadius="12"
                     android:text="@string/new_record"
-                    android:textColor="@color/neon_yellow"
+                    android:textColor="@color/poison"
                     android:textSize="20sp" />
 
                 <TextView
                     android:id="@+id/final_best"
                     style="@style/Text"
-                    android:textColor="@color/neon_blue"
+                    android:textColor="@color/gold_light"
                     android:textSize="20sp" />
 
-                <com.beardedgoat.sidescrollersprint.NeonButton
+                <com.beardedgoat.sidescrollersprint.TicketButton
                     android:id="@+id/retry"
-                    style="@style/NeonButton"
+                    style="@style/TicketButton"
                     android:layout_width="match_parent"
                     android:layout_marginTop="20dp"
                     android:text="@string/reboot"
                     app:solid="true" />
 
-                <com.beardedgoat.sidescrollersprint.NeonButton
+                <com.beardedgoat.sidescrollersprint.TicketButton
                     android:id="@+id/game_over_menu"
-                    style="@style/NeonButton.Small"
+                    style="@style/TicketButton.Small"
                     android:layout_width="match_parent"
                     android:layout_marginTop="8dp"
                     android:text="@string/menu" />
@@ -172,20 +172,25 @@
 
                 <TextView
                     style="@style/Text"
-                    android:letterSpacing="0.3"
-                    android:shadowColor="@color/neon_pink"
-                    android:shadowRadius="10"
+                    android:background="#B3080306"
+                    android:letterSpacing="0.25"
+                    android:paddingStart="14dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="2dp"
+                    android:shadowColor="@android:color/black"
+                    android:shadowRadius="14"
                     android:text="@string/edition"
-                    android:textColor="#FF7BFF"
-                    android:textSize="15sp" />
+                    android:textColor="@color/gold_light"
+                    android:textSize="18sp" />
 
                 <ImageView
-                    android:layout_width="96dp"
-                    android:layout_height="112dp"
-                    android:layout_marginTop="12dp"
-                    android:layout_marginBottom="16dp"
+                    android:layout_width="150dp"
+                    android:layout_height="136dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="12dp"
                     android:contentDescription="@null"
-                    android:src="@drawable/player" />
+                    android:src="@drawable/goat_menu" />
 
                 <EditText
                     android:id="@+id/name"
@@ -201,15 +206,15 @@
                     android:inputType="textCapCharacters|textNoSuggestions"
                     android:maxLength="12"
                     android:padding="16dp"
-                    android:shadowColor="@color/neon_blue"
+                    android:shadowColor="@color/gold_light"
                     android:shadowRadius="8"
-                    android:textColor="@color/neon_blue"
-                    android:textColorHint="#A600F3FF"
+                    android:textColor="@color/gold_light"
+                    android:textColorHint="#B3FFC247"
                     android:textSize="20sp" />
 
-                <com.beardedgoat.sidescrollersprint.NeonButton
+                <com.beardedgoat.sidescrollersprint.TicketButton
                     android:id="@+id/start"
-                    style="@style/NeonButton"
+                    style="@style/TicketButton"
                     android:layout_width="match_parent"
                     android:layout_marginTop="12dp"
                     android:text="@string/start"
@@ -230,7 +235,7 @@
                         style="@style/Text"
                         android:layout_width="0dp"
                         android:layout_weight="1"
-                        android:textColor="@color/neon_yellow"
+                        android:textColor="@color/poison"
                         android:textSize="16sp" />
 
                     <TextView
@@ -278,7 +283,7 @@
             android:id="@+id/countdown"
             style="@style/Headline"
             android:layout_gravity="center"
-            android:shadowColor="@color/neon_blue"
+            android:shadowColor="@color/gold_light"
             android:textSize="120sp"
             android:visibility="gone" />
     </FrameLayout>
@@ -287,7 +292,7 @@
         android:id="@+id/about"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#E6050011"
+        android:background="#E6080306"
         android:clickable="true"
         android:visibility="gone">
 
@@ -305,10 +310,10 @@
                 style="@style/Text"
                 android:layout_width="match_parent"
                 android:gravity="center"
-                android:shadowColor="@color/neon_blue"
+                android:shadowColor="@color/gold_light"
                 android:shadowRadius="12"
                 android:text="@string/about_title"
-                android:textColor="@color/neon_blue"
+                android:textColor="@color/gold_light"
                 android:textSize="24sp" />
 
             <TextView
@@ -316,22 +321,17 @@
                 android:layout_width="match_parent"
                 android:layout_marginTop="16dp"
                 android:layout_marginBottom="20dp"
-                android:fontFamily="@font/orbitron_regular"
+                android:fontFamily="serif"
                 android:lineSpacingMultiplier="1.35"
                 android:text="@string/about_text"
-                android:textColor="#EDE6F5"
+                android:textColor="#F4E7CB"
                 android:textSize="16sp" />
 
-            <com.beardedgoat.sidescrollersprint.NeonButton
+            <com.beardedgoat.sidescrollersprint.TicketButton
                 android:id="@+id/about_close"
-                style="@style/NeonButton.Small"
+                style="@style/TicketButton.Small"
                 android:layout_width="match_parent"
                 android:text="@string/close" />
         </LinearLayout>
     </FrameLayout>
-
-    <com.beardedgoat.sidescrollersprint.ScanlineView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:importantForAccessibility="no" />
 </FrameLayout>
