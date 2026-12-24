@@ -82,8 +82,8 @@ class MainActivity : ComponentActivity() {
         nameInput.setOnEditorActionListener { _, action, _ ->
             (action == EditorInfo.IME_ACTION_GO).also { if (it) play() }
         }
-        findViewById<View>(R.id.about_open).setOnClickListener { about.isVisible = true }
-        findViewById<View>(R.id.about_close).setOnClickListener { about.isVisible = false }
+        findViewById<View>(R.id.about_open).setOnClickListener { showAbout(true) }
+        findViewById<View>(R.id.about_close).setOnClickListener { showAbout(false) }
         pauseButton.setOnClickListener { pause() }
         soundButton.setOnClickListener { setMuted(!sounds.muted) }
         findViewById<View>(R.id.resume).setOnClickListener { showCountdown(3) }
@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this) {
             when {
-                about.isVisible -> about.isVisible = false
+                about.isVisible -> showAbout(false)
                 game.engine.phase == Phase.RUNNING || countdown.isVisible -> pause()
                 game.engine.phase != Phase.IDLE -> showMenu()
                 else -> finish()
@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
     private fun pause() {
         if (game.engine.phase != Phase.RUNNING && !countdown.isVisible) return
         game.engine.pause()
-        music.hold()
+        music.playPause()
         show(pausePanel)
     }
 
@@ -168,6 +168,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         show(countdown)
+        music.silence()
         countdownLeft = from
         countdown.text = from.toString()
         countdown.postDelayed(countDown, COUNTDOWN_STEP_MS)
@@ -180,15 +181,20 @@ class MainActivity : ComponentActivity() {
         loadLeaderboard()
     }
 
+    private fun showAbout(open: Boolean) {
+        about.isVisible = open
+        if (open) music.playAbout() else music.carryOn()
+    }
+
     private fun onGameOver(score: Int) {
         sounds.playGameOver()
-        music.playCrash()
         game.performHapticFeedback(
             if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS,
         )
         gameOverAt = SystemClock.uptimeMillis()
         val isRecord = score > game.highScore
         if (isRecord) setHighScore(score)
+        music.playCrash(isRecord)
 
         findViewById<TextView>(R.id.final_score).text = score.toString()
         findViewById<TextView>(R.id.final_best).text = getString(R.string.top_score, game.highScore)
@@ -318,9 +324,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        music.leaveApp() // before pausing, or the pause song would start
         pause()
         sounds.pause()
-        music.leaveApp()
     }
 
     override fun onResume() {

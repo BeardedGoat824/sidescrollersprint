@@ -72,10 +72,10 @@ class SmokeTest {
     }
 
     /** A one-second tone from the test's own files; the real songs aren't on GitHub. */
-    private fun tone(): Uri {
+    private fun tone(name: String = "run-tone.mp3"): Uri {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val file = File(instrumentation.targetContext.cacheDir, "run-tone.mp3")
-        instrumentation.context.assets.open(file.name).use { from -> file.outputStream().use { from.copyTo(it) } }
+        val file = File(instrumentation.targetContext.cacheDir, name)
+        instrumentation.context.assets.open("run-tone.mp3").use { from -> file.outputStream().use { from.copyTo(it) } }
         return file.toUri()
     }
 
@@ -85,7 +85,7 @@ class SmokeTest {
         lateinit var music: Music
         onMain {
             music = Music(InstrumentationRegistry.getInstrumentation().targetContext, listOf(tone))
-            music.player.addListener(object : Player.Listener {
+            music.main.addListener(object : Player.Listener {
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) repeats.countDown()
                 }
@@ -95,6 +95,33 @@ class SmokeTest {
         val repeated = repeats.await(30, TimeUnit.SECONDS)
         onMain { music.release() }
         assertTrue("the song started over three times", repeated)
+    }
+
+    /** The two players must not cut each other off: Android tells the last one that started to have the sound. */
+    @Test fun pauseSongTakesTurnsWithTheRunSong() {
+        val songs = listOf(tone(), tone("pause-tone.mp3"))
+        lateinit var music: Music
+        onMain { music = Music(InstrumentationRegistry.getInstrumentation().targetContext, songs) }
+        fun expect(what: String, playing: Player, silent: Player) {
+            repeat(2) { // still true a second later
+                var right = false
+                for (attempt in 1..100) {
+                    onMain { right = playing.isPlaying && !silent.isPlaying }
+                    if (right) break
+                    Thread.sleep(100)
+                }
+                assertTrue(what, right)
+                Thread.sleep(1000)
+            }
+            onMain { assertTrue("$what, and it stays that way", playing.isPlaying && !silent.isPlaying) }
+        }
+        onMain { music.playRun() }
+        expect("run song", music.main, music.interlude)
+        onMain { music.playPause() }
+        expect("pause song", music.interlude, music.main)
+        onMain { music.carryOn() }
+        expect("run song again", music.main, music.interlude)
+        onMain { music.release() }
     }
 
     /**

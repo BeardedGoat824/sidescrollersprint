@@ -56,6 +56,9 @@ says where the song plays:
 - `menu-….mp3`: the menu, over and over.
 - `run-….mp3`: the runs, a different one each time. Add as many as you like.
 - `crash-….mp3`: the crash screen, once.
+- `record-….mp3`: the crash screen after a new high score, once.
+- `pause-….mp3`: the pause screen. The run's song waits and then carries on.
+- `about-….mp3`: How to Play.
 
 Songs that repeat need one more step, or there is a tiny hiccup at every repeat. Cut the song so
 that its end leads into its start, then run this (it needs `ffmpeg`):
