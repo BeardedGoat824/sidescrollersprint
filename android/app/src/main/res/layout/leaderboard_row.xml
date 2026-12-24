@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:paddingTop="3dp"
+    android:paddingBottom="3dp">
+
+    <TextView
+        android:id="@+id/row_name"
+        style="@style/Text"
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:fontFamily="@font/orbitron_regular"
+        android:maxLines="1"
+        android:textColor="#CCCCCC"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/row_score"
+        style="@style/Text"
+        android:shadowColor="@color/neon_pink"
+        android:shadowRadius="8"
+        android:textColor="@color/neon_pink"
+        android:textSize="12sp" />
+</LinearLayout>
