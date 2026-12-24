@@ -5,5 +5,9 @@
     <color name="neon_purple">#BC13FE</color>
     <color name="neon_yellow">#FFFF00</color>
     <color name="background">#050011</color>
-    <color name="error">#FF4444</color>
+    <color name="error">#FF6B6B</color>
+    <color name="text_dim">#B9A9CC</color>
+    <color name="gold">#FFD54A</color>
+    <color name="silver">#D5DDE8</color>
+    <color name="bronze">#F0935A</color>
 </resources>

@@ -13,8 +13,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,7 +36,7 @@ import java.time.Duration
 /** Plays the real app on a simulated phone. Saves pictures to app/build/screenshots. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w915dp-h412dp-land-xhdpi")
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-port-xhdpi")
 class MainActivityTest {
 
     private lateinit var activity: MainActivity
@@ -62,8 +64,8 @@ class MainActivityTest {
 
     private fun tap() {
         val now = SystemClock.uptimeMillis()
-        game.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 900f, 400f, 0))
-        game.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_UP, 900f, 400f, 0))
+        game.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 400f, 900f, 0))
+        game.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_UP, 400f, 900f, 0))
     }
     private fun screenshot(name: String) {
         passTime(32) // let the latest changes be laid out
@@ -90,20 +92,24 @@ class MainActivityTest {
         assertFalse(engine.grounded)
         screenshot("playing")
 
+        passTime(500)
+        screenshot("playing_later")
         passTime(8000)
         assertEquals(Phase.GAME_OVER, engine.phase)
         assertTrue(view(R.id.game_over_panel).isVisible)
         screenshot("game_over")
 
-        view(R.id.game_over_panel).performClick()
+        passTime(600)
+        view(R.id.retry).performClick()
         assertEquals(Phase.RUNNING, engine.phase)
         assertFalse(view(R.id.game_over_panel).isVisible)
+        assertTrue(view(R.id.pause).isVisible)
     }
 
     @Test fun `a frantic tap at the crash does not restart`() {
         startAs("goat")
         while (engine.phase == Phase.RUNNING) passTime(16)
-        view(R.id.game_over_panel).performClick()
+        view(R.id.retry).performClick()
         assertEquals(Phase.GAME_OVER, engine.phase)
     }
 
@@ -116,7 +122,30 @@ class MainActivityTest {
         assertTrue(view(R.id.pause_panel).isVisible)
         screenshot("paused")
         view(R.id.resume).performClick()
+        assertEquals("3", activity.findViewById<TextView>(R.id.countdown).text.toString())
+        assertEquals(Phase.PAUSED, engine.phase)
+        screenshot("countdown")
+        passTime(1600)
+        assertFalse(view(R.id.countdown).isVisible)
         assertEquals(Phase.RUNNING, engine.phase)
+    }
+
+    @Test fun `leaving during the countdown stays paused`() {
+        startAs("goat")
+        passTime(500)
+        activity.onBackPressedDispatcher.onBackPressed()
+        view(R.id.resume).performClick()
+        controller.pause()
+        controller.resume()
+        passTime(3000)
+        assertEquals(Phase.PAUSED, engine.phase)
+        assertTrue(view(R.id.pause_panel).isVisible)
+    }
+
+    @Test fun `sound choice is remembered`() {
+        view(R.id.sound).performClick()
+        val again = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertEquals(again.getString(R.string.sound_off), again.findViewById<View>(R.id.sound).contentDescription)
     }
 
     @Test fun `back button pauses, then goes to the menu`() {
@@ -151,11 +180,13 @@ class MainActivityTest {
         }
         assertEquals(5, engine.score)
         assertTrue(view(R.id.new_record).isVisible)
+        screenshot("crash")
+        passTime(600)
         screenshot("new_record")
 
         val again = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         assertEquals("GOAT", again.findViewById<EditText>(R.id.name).text.toString())
-        assertEquals("TOP SCORE: 5", again.findViewById<TextView>(R.id.top_score).text.toString())
+        assertEquals("BEST: 5", again.findViewById<TextView>(R.id.top_score).text.toString())
     }
 
     @Test fun `about screen`() {
@@ -165,11 +196,14 @@ class MainActivityTest {
         assertFalse(view(R.id.about).isVisible)
     }
 
-    @Test @Config(qualifiers = "w640dp-h360dp-land-xhdpi")
+    @Test @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
     fun `fits a small phone`() {
         screenshot("menu_small")
         startAs("goat")
+        passTime(1500)
+        screenshot("playing_small")
         while (engine.phase == Phase.RUNNING) passTime(16)
+        passTime(600)
         screenshot("game_over_small")
         val headline = view(R.id.game_over_headline) as TextView
         assertTrue(headline.layout.getLineWidth(0) <= headline.width)
@@ -177,7 +211,12 @@ class MainActivityTest {
 
     @Test fun `leaderboard fills in when online`() {
         val server = MockWebServer()
-        server.enqueue(MockResponse().setBody("""{"A":{"name":"BILLY GOAT","score":41},"B":{"name":"NANNY","score":57}}"""))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(
+                """{"A":{"name":"BILLY GOAT","score":41},"B":{"name":"NANNY","score":57},"C":{"name":"KID","score":12},
+                    "GOAT":{"name":"GOAT","score":9},"E":{"name":"WWWWWWWWWWWW","score":3}}""",
+            )
+        }
         MainActivity.leaderboard = Leaderboard("http://127.0.0.1:${server.port}")
         activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val rows = view(R.id.menu).findViewById<LinearLayout>(R.id.leaderboard_rows)
@@ -186,10 +225,22 @@ class MainActivityTest {
             passTime(16)
         }
         assertEquals("NANNY", rows.getChildAt(0).findViewById<TextView>(R.id.row_name).text.toString())
+        assertEquals("1", rows.getChildAt(0).findViewById<TextView>(R.id.row_rank).text.toString())
         assertEquals("41", rows.getChildAt(1).findViewById<TextView>(R.id.row_score).text.toString())
         screenshot("menu_online")
+
+        startAs("goat")
+        while (engine.phase == Phase.RUNNING) passTime(16)
+        repeat(100) {
+            if (!ownRow().isActivated) Thread.sleep(20)
+            passTime(16)
+        }
+        assertTrue("own row is highlighted", ownRow().isActivated)
+        screenshot("game_over_online")
         server.shutdown()
     }
+
+    private fun ownRow() = view(R.id.game_over_panel).findViewById<LinearLayout>(R.id.leaderboard_rows).getChildAt(3)
 
     @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
     fun `fits an upright tablet`() {
@@ -197,5 +248,17 @@ class MainActivityTest {
         startAs("goat")
         passTime(1500)
         screenshot("playing_tablet")
+    }
+
+    /** Android 16 lets people turn tablets sideways even if an app asks to stay upright. */
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun `fits a sideways tablet`() {
+        screenshot("menu_tablet_side")
+        startAs("goat")
+        passTime(1500)
+        screenshot("playing_tablet_side")
+        while (engine.phase == Phase.RUNNING) passTime(16)
+        passTime(600)
+        screenshot("game_over_tablet_side")
     }
 }

@@ -1,10 +1,12 @@
 package com.beardedgoat.sidescrollersprint
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
@@ -15,8 +17,15 @@ import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** The title: white text with pink and blue ghosts, leaning back and forth. */
+/** The title: chrome text with pink and blue ghosts, leaning back and forth. */
 class GlitchTextView(context: Context, attrs: AttributeSet? = null) : TextView(context, attrs) {
+    private var chrome: Shader? = null
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        chrome = LinearGradient(0f, 0f, 0f, h.toFloat(), CHROME, null, Shader.TileMode.CLAMP)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val offset = 2 * resources.displayMetrics.density
         val phase = (drawingTime % 1000) / 200f
@@ -32,35 +41,46 @@ class GlitchTextView(context: Context, attrs: AttributeSet? = null) : TextView(c
             canvas.translate(shift, shift)
             // Set on the paint, not with setTextColor, which would ask for another redraw.
             layout.paint.color = ghost
+            layout.paint.shader = if (ghost == color) chrome else null
             canvas.translate(totalPaddingLeft.toFloat(), totalPaddingTop.toFloat())
             layout.draw(canvas)
             canvas.restore()
         }
         canvas.restore()
-        postInvalidateOnAnimation()
+        layout.paint.shader = null
+        if (ValueAnimator.areAnimatorsEnabled()) postInvalidateOnAnimation()
     }
 
     private companion object {
         val LEAN = floatArrayOf(0f, -2f, 2f, -1f, 1f, 0f)
+        val CHROME = intArrayOf(Color.WHITE, 0xFF9DF6FF.toInt(), Color.WHITE, 0xFFFF9DF0.toInt())
     }
 }
 
-/** A glowing outlined button with two corners cut off. Its colour is its text colour. */
+/**
+ * A glowing button with two corners cut off. Its colour is its text colour. The main button of a
+ * screen is `app:solid`, the others are outlines.
+ */
 class NeonButton(context: Context, attrs: AttributeSet? = null) : Button(context, attrs) {
     private val density = resources.displayMetrics.density
     private val outline = Path()
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val inside = Paint(Paint.ANTI_ALIAS_FLAG)
     private val neon = currentTextColor
+    private val solid = context.obtainStyledAttributes(attrs, R.styleable.NeonButton).run {
+        getBoolean(R.styleable.NeonButton_solid, false).also { recycle() }
+    }
+    private val active get() = isPressed || isFocused
 
     init {
         background = null
         stateListAnimator = null
+        if (solid) setTextColor(Color.BLACK)
     }
 
     override fun drawableStateChanged() {
         super.drawableStateChanged()
-        setTextColor(if (isPressed || isFocused) Color.BLACK else neon)
+        setTextColor(if (active || solid) Color.BLACK else neon)
         invalidate()
     }
 
@@ -79,8 +99,8 @@ class NeonButton(context: Context, attrs: AttributeSet? = null) : Button(context
     }
 
     override fun onDraw(canvas: Canvas) {
-        inside.color = neon
-        inside.alpha = if (isPressed || isFocused) 255 else 24
+        inside.color = if (solid && active) Color.WHITE else neon
+        inside.alpha = if (active || solid) 255 else 40
         canvas.drawPath(outline, inside)
         line.color = neon
         for ((width, alpha) in GLOW) {
@@ -110,7 +130,7 @@ class ScanlineView(context: Context, attrs: AttributeSet? = null) : View(context
             paint.color = columns[i]
             canvas.drawRect(i * stripe.toFloat(), 0f, (i + 1) * stripe.toFloat(), stripe * 2f, paint)
         }
-        paint.color = 0x40000000
+        paint.color = 0x24000000
         canvas.drawRect(0f, stripe.toFloat(), stripe * 3f, stripe * 2f, paint)
         paint.color = Color.BLACK
         paint.shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)

@@ -2,9 +2,18 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/leaderboard_row"
     android:orientation="horizontal"
-    android:paddingTop="3dp"
-    android:paddingBottom="3dp">
+    android:paddingStart="8dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:id="@+id/row_rank"
+        style="@style/Text"
+        android:minWidth="26dp"
+        android:textSize="15sp" />
 
     <TextView
         android:id="@+id/row_name"
@@ -12,16 +21,16 @@
         android:layout_width="0dp"
         android:layout_weight="1"
         android:ellipsize="end"
-        android:fontFamily="@font/orbitron_regular"
         android:maxLines="1"
-        android:textColor="#CCCCCC"
-        android:textSize="12sp" />
+        android:textColor="#EDE6F5"
+        android:textSize="15sp" />
 
     <TextView
         android:id="@+id/row_score"
         style="@style/Text"
+        android:layout_marginStart="12dp"
         android:shadowColor="@color/neon_pink"
         android:shadowRadius="8"
-        android:textColor="@color/neon_pink"
-        android:textSize="12sp" />
+        android:textColor="#FF7BFF"
+        android:textSize="15sp" />
 </LinearLayout>

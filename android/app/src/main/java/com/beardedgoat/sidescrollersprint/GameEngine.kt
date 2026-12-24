@@ -1,12 +1,14 @@
 package com.beardedgoat.sidescrollersprint
 
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
 /**
  * The rules of the game with no Android code in them, so they can be unit tested.
- * Ported from the web version; the tuning numbers are the same.
+ * Ported from the web version with the same tuning numbers, except that upright phones show less
+ * of the track ahead and so get a lower top speed.
  *
  * Distances are in "world units" (one CSS pixel in the web version). [floorY] is the ground.
  */
@@ -32,7 +34,11 @@ class GameEngine(private val random: Random = Random.Default) {
     var speed = START_SPEED
         private set
 
-    /** How far the background grid has scrolled, wrapped to the length at which it repeats. */
+    /** Top speed. Lower on narrow screens, so a block is always in sight for [MIN_SIGHT] seconds. */
+    var maxSpeed = MAX_SPEED
+        private set
+
+    /** How far the scenery has scrolled, wrapped to a length at which every layer repeats. */
     var scroll = 0f
         private set
 
@@ -42,7 +48,9 @@ class GameEngine(private val random: Random = Random.Default) {
         private set
     var playerX = 80f
         private set
-    var playerY = PLAYER_START_Y
+    var playerY = floorY - DROP_HEIGHT
+        private set
+    var velocityY = 0f
         private set
     var grounded = false
         private set
@@ -50,7 +58,6 @@ class GameEngine(private val random: Random = Random.Default) {
     val obstacles = ArrayList<Obstacle>()
     val particles = ArrayList<Particle>()
 
-    private var velocityY = 0f
     private var trailTimer = 0f
     private var spawnTimer = 0f
     private var nextSpawnTime = 0f
@@ -59,6 +66,7 @@ class GameEngine(private val random: Random = Random.Default) {
         this.width = width
         this.floorY = floorY
         this.playerX = playerX
+        maxSpeed = ((width - playerX) / MIN_SIGHT).coerceIn(START_SPEED, MAX_SPEED)
         if (grounded) playerY = floorY - PLAYER_RADIUS
     }
 
@@ -67,12 +75,13 @@ class GameEngine(private val random: Random = Random.Default) {
         speed = START_SPEED
         obstacles.clear()
         particles.clear()
-        playerY = PLAYER_START_Y
+        playerY = floorY - DROP_HEIGHT
         velocityY = 0f
         grounded = false
         trailTimer = 0f
         spawnTimer = 0f
-        nextSpawnTime = 0f
+        // Narrow screens hold the first block back, so it never arrives sooner than on wide ones.
+        nextSpawnTime = max(0f, FIRST_BLOCK - (width - playerX) / START_SPEED)
         phase = Phase.RUNNING
     }
 
@@ -101,15 +110,26 @@ class GameEngine(private val random: Random = Random.Default) {
 
     /** Moves the game forward by [seconds]. Long hitches are capped so nothing teleports. */
     fun update(seconds: Float) {
-        if (phase != Phase.RUNNING) return
         val dt = min(seconds, MAX_STEP)
+        when (phase) {
+            Phase.RUNNING -> run(dt)
+            Phase.IDLE -> scroll = (scroll + MENU_SPEED * dt) % SCROLL_PERIOD
+            Phase.GAME_OVER -> updateParticles(dt)
+            Phase.PAUSED -> {}
+        }
+    }
 
+    private fun run(dt: Float) {
         scroll = (scroll + speed * dt) % SCROLL_PERIOD
         updatePlayer(dt)
-        speed = min(MAX_SPEED, speed + SPEED_INCREASE * dt)
+        // Every screen takes the same time to reach its top speed.
+        val increase = SPEED_INCREASE * (maxSpeed - START_SPEED) / (MAX_SPEED - START_SPEED)
+        speed = min(maxSpeed, speed + increase * dt)
         maybeSpawn(dt)
         if (updateObstacles(dt)) {
             phase = Phase.GAME_OVER
+            burst(playerX, playerY, 24, PINK, force = 5f)
+            burst(playerX, playerY, 12, WHITE, force = 5f)
             onGameOver(score)
             return
         }
@@ -193,14 +213,14 @@ class GameEngine(private val random: Random = Random.Default) {
         }
     }
 
-    private fun burst(x: Float, y: Float, count: Int, color: Int) {
+    private fun burst(x: Float, y: Float, count: Int, color: Int, force: Float = 1f) {
         repeat(count) {
             // The web version moved these once per frame at 60 fps; here they are per second.
             particles += Particle(
                 x = x,
                 y = y,
-                vx = (random.nextFloat() * 2 - 1 - speed * 0.005f) * 60,
-                vy = (random.nextFloat() * 2 - 1) * 60,
+                vx = ((random.nextFloat() * 2 - 1) * force - speed * 0.005f) * 60,
+                vy = (random.nextFloat() * 2 - 1) * force * 60,
                 size = random.nextFloat() * 5 + 2,
                 color = color,
                 decay = (random.nextFloat() * 0.03f + 0.01f) * 60,
@@ -214,16 +234,19 @@ class GameEngine(private val random: Random = Random.Default) {
         const val START_SPEED = 350f
         const val MAX_SPEED = 1000f
         const val SPEED_INCREASE = 15f
+        const val MIN_SIGHT = 0.72f
+        const val MENU_SPEED = 120f
+        const val FIRST_BLOCK = 2.05f
         const val SPAWN_MIN = 1.0f
         const val SPAWN_MAX = 2.2f
         const val MIN_GAP = 250f
 
         const val PLAYER_RADIUS = 35f
-        const val PLAYER_START_Y = 150f
+        const val DROP_HEIGHT = 200f
         const val HIT_PADDING = 10f
 
         const val MAX_STEP = 0.05f
-        const val SCROLL_PERIOD = 200f
+        const val SCROLL_PERIOD = 14400f
 
         const val CYAN = 0xFF00F3FF.toInt()
         const val PINK = 0xFFFF00FF.toInt()

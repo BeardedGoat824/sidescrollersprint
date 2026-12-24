@@ -1,10 +1,9 @@
 package com.beardedgoat.sidescrollersprint
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -16,13 +15,14 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.CYAN
-import com.beardedgoat.sidescrollersprint.GameEngine.Companion.OBSTACLE_COLORS
-import com.beardedgoat.sidescrollersprint.GameEngine.Companion.PINK
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.PLAYER_RADIUS
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.PURPLE
+import com.beardedgoat.sidescrollersprint.GameEngine.Companion.YELLOW
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
+import com.beardedgoat.sidescrollersprint.Scenery.Companion.MARGIN
+import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Draws the game and runs it once per screen refresh. All drawing below is in world units. */
 class GameView(context: Context, attrs: AttributeSet? = null) : View(context, attrs), Choreographer.FrameCallback {
@@ -34,39 +34,40 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         set(value) { field = value; invalidate() }
 
     /** Space to keep clear of a camera cutout, in pixels. */
-    var leftInset = 0
-        set(value) { if (field != value) { field = value; layoutWorld() } }
+    var topInset = 0
+        set(value) { field = value; invalidate() }
 
     private var scale = 1f
-    private var lastFrame = 0L
+    private var horizon = 0f
+    private var scenery: Scenery? = null
+
+    private var visible = false
     private var ticking = false
+    private var lastFrame = 0L
     private var pressed = false
+
+    // Seconds left of short effects.
+    private var shake = 0f
+    private var scorePop = 0f
+    private var shownScore = 0
+    private var bestAtStart = 0
+    private var showHint = false
+    private var clock = 0f
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sprite = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val sky = Paint()
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = PURPLE
-        alpha = 102
-        strokeWidth = 2f
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.5f }
+    private val buttonLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = JUMP_GREEN
     }
-    private val black = resources.getFont(R.font.orbitron_black)
-    private val nameText = text(R.font.orbitron_bold, 24f, CYAN, glow = 5f)
-    private val scoreText = text(R.font.orbitron_bold, 24f, PINK, glow = 5f)
-    private val highText = text(R.font.orbitron_regular, 16f, Color.WHITE, glow = 0f)
-    private val jumpText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = black
-        textSize = 24f
-        letterSpacing = 0.15f
-        textAlign = Paint.Align.CENTER
-        color = Color.BLACK
-    }
-
-    // Glows are slow to blur, so they are painted once into bitmaps whenever the size changes.
-    private var playerSprite: Bitmap? = null
-    private var sunSprite: Bitmap? = null
-    private var blockGlows: List<Bitmap> = emptyList()
-    private var gridLines = FloatArray(0)
+    private val scoreText = text(R.font.orbitron_black, 84f, Color.WHITE, glow = 14f, glowColor = GameEngine.PINK)
+    private val nameText = text(R.font.orbitron_bold, 21f, CYAN, glow = 6f).apply { textAlign = Paint.Align.LEFT }
+    private val bestText = text(R.font.orbitron_bold, 17f, 0xFFE0D0F0.toInt()).apply { textAlign = Paint.Align.LEFT }
+    private val recordText = text(R.font.orbitron_black, 24f, YELLOW, glow = 8f)
+    private val hintText = text(R.font.orbitron_bold, 25f, Color.WHITE, glow = 8f, glowColor = CYAN)
+    private val jumpText = text(R.font.orbitron_black, 32f, JUMP_GREEN).apply { letterSpacing = 0.15f }
+    private val gridLines = FloatArray((GRID_ROWS + GRID_COLUMNS) * 4)
     private val rect = RectF()
 
     init {
@@ -75,17 +76,24 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         defaultFocusHighlightEnabled = false
     }
 
-    private fun text(font: Int, size: Float, color: Int, glow: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = resources.getFont(font)
-        textSize = size
-        this.color = color
-        if (glow > 0) setShadowLayer(glow, 0f, 0f, color)
-    }
+    private fun text(font: Int, size: Float, color: Int, glow: Float = 0f, glowColor: Int = color) =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = resources.getFont(font)
+            textSize = size
+            textAlign = Paint.Align.CENTER
+            this.color = color
+            if (glow > 0) setShadowLayer(glow, 0f, 0f, glowColor)
+        }
 
     // ---- Running ----
 
     fun startRun() {
         engine.start()
+        shownScore = 0
+        scorePop = 0f
+        shake = 0f
+        bestAtStart = highScore
+        showHint = true
         tick()
     }
 
@@ -94,9 +102,22 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         tick()
     }
 
+    fun quitRun() {
+        engine.quit()
+        tick()
+    }
+
+    private val animating
+        get() = visible && when (engine.phase) {
+            Phase.RUNNING -> true
+            Phase.GAME_OVER -> shake > 0 || engine.particles.isNotEmpty()
+            Phase.IDLE -> ValueAnimator.areAnimatorsEnabled()
+            Phase.PAUSED -> false
+        }
+
     private fun tick() {
         invalidate()
-        if (ticking) return
+        if (ticking || !animating) return
         ticking = true
         lastFrame = 0L
         Choreographer.getInstance().postFrameCallback(this)
@@ -104,12 +125,37 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
 
     override fun doFrame(frameTimeNanos: Long) {
         ticking = false
-        if (engine.phase != Phase.RUNNING) return
-        if (lastFrame != 0L) engine.update((frameTimeNanos - lastFrame) / 1e9f)
+        if (!animating) return
+        if (lastFrame != 0L) step(min((frameTimeNanos - lastFrame) / 1e9f, GameEngine.MAX_STEP))
         lastFrame = frameTimeNanos
         invalidate()
         ticking = true
         Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun step(seconds: Float) {
+        clock += seconds
+        shake = max(0f, shake - seconds)
+        scorePop = max(0f, scorePop - seconds)
+        val wasRunning = engine.phase == Phase.RUNNING
+        engine.update(seconds)
+        if (engine.score != shownScore) {
+            shownScore = engine.score
+            scorePop = POP_TIME
+        }
+        if (wasRunning && engine.phase == Phase.GAME_OVER && ValueAnimator.areAnimatorsEnabled()) shake = SHAKE_TIME
+    }
+
+    fun jump() {
+        if (engine.phase == Phase.RUNNING && engine.grounded) showHint = false
+        engine.jump()
+    }
+
+    /** Nothing is animated while the app is in the background. */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        visible = isVisible
+        tick()
     }
 
     override fun onDetachedFromWindow() {
@@ -123,7 +169,7 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 pressed = true
-                engine.jump()
+                jump()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pressed = false
         }
@@ -132,181 +178,160 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
 
     // ---- Layout ----
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = layoutWorld()
-
-    private fun layoutWorld() {
-        if (width == 0 || height == 0) return
-        scale = min(height / (WORLD_HEIGHT + GROUND_HEIGHT), width / MIN_WORLD_WIDTH)
-        val w = width / scale
-        val h = height / scale - GROUND_HEIGHT
-        engine.resize(w, h, 80f + leftInset / scale)
-
-        sky.shader = LinearGradient(0f, 0f, 0f, h, BACKGROUND, HORIZON, Shader.TileMode.CLAMP)
-        sunSprite = drawSun()
-        playerSprite = drawPlayer()
-        blockGlows = OBSTACLE_COLORS.map { drawBlockGlow(it) }
-        invalidate()
-    }
-
-    /** A bitmap [w] x [h] world units in size that can be drawn on in world units. */
-    private fun bitmap(w: Float, h: Float, draw: Canvas.() -> Unit): Bitmap {
-        val bitmap = Bitmap.createBitmap((w * scale).roundToInt(), (h * scale).roundToInt(), Bitmap.Config.ARGB_8888)
-        Canvas(bitmap).apply { scale(scale, scale) }.draw()
-        return bitmap
-    }
-
-    /** The same softness as a web canvas shadowBlur of [blur] world units. */
-    private fun glowFilter(blur: Float): BlurMaskFilter {
-        val sigma = blur / 2 * scale
-        return BlurMaskFilter(((sigma - 0.5f) / 0.57735f).coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
-    }
-
-    private fun drawSun() = bitmap(SUN_SPRITE, SUN_SPRITE) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SUN }
-        val c = SUN_SPRITE / 2
-        paint.maskFilter = glowFilter(40f)
-        drawCircle(c, c, 60f, paint)
-        paint.maskFilter = null
-        drawCircle(c, c, 60f, paint)
-        paint.color = HORIZON
-        for (i in 0 until 10) {
-            val y = c - 20 + i * 8
-            drawRect(c - 65, y, c + 65, y + 3, paint)
-        }
-    }
-
-    private fun drawPlayer(): Bitmap {
-        val face = BitmapFactory.decodeResource(resources, R.drawable.player)
-        val size = PLAYER_RADIUS * 2
-        val picture = bitmap(size, size) { drawBitmap(face, null, RectF(0f, 0f, size, size), sprite) }
-        val offset = IntArray(2)
-        val glow = picture.extractAlpha(Paint().apply { maskFilter = glowFilter(20f) }, offset)
-        return bitmap(size + 2 * PLAYER_MARGIN, size + 2 * PLAYER_MARGIN) {
-            scale(1 / this@GameView.scale, 1 / this@GameView.scale) // back to pixels
-            val margin = PLAYER_MARGIN * this@GameView.scale
-            drawBitmap(glow, margin + offset[0], margin + offset[1], Paint().apply { color = CYAN })
-            drawBitmap(picture, margin, margin, null)
-        }
-    }
-
-    private fun drawBlockGlow(color: Int) = bitmap(GLOW_W + 2 * GLOW_MARGIN, GLOW_H + 2 * GLOW_MARGIN) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            maskFilter = glowFilter(15f)
-        }
-        drawRect(GLOW_MARGIN, GLOW_MARGIN, GLOW_MARGIN + GLOW_W, GLOW_MARGIN + GLOW_H, paint)
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (w == 0 || h == 0) return
+        scale = min(w / WORLD_WIDTH, h / MIN_WORLD_HEIGHT)
+        val worldWidth = w / scale
+        val worldHeight = h / scale
+        val floor = worldHeight * 0.74f
+        horizon = floor - worldHeight * 0.2f
+        engine.resize(worldWidth, floor, PLAYER_X)
+        scenery = Scenery(resources, scale, worldWidth, worldHeight, floor, horizon)
+        gridPaint.shader = LinearGradient(0f, horizon, 0f, floor, 0x40BC13FE, 0xB0BC13FE.toInt(), Shader.TileMode.CLAMP)
     }
 
     // ---- Drawing ----
 
     override fun onDraw(canvas: Canvas) {
+        val scenery = scenery ?: return
         canvas.scale(scale, scale)
+        canvas.save()
+        if (shake > 0) {
+            val strength = 9 * shake / SHAKE_TIME
+            canvas.translate(sin(shake * 95) * strength, sin(shake * 120) * strength)
+        }
+        drawScene(canvas, scenery)
+        canvas.restore()
+        // After a crash the score moves to the game over screen.
+        if (engine.phase == Phase.RUNNING || engine.phase == Phase.PAUSED || shake > 0) drawHud(canvas)
+    }
+
+    private fun drawScene(canvas: Canvas, scenery: Scenery) {
         val w = engine.width
         val floor = engine.floorY
-        drawBackground(canvas, w, floor)
-        if (engine.phase == Phase.IDLE) {
-            drawGround(canvas, w, floor)
-            return
-        }
+        rect.set(0f, 0f, w, height / scale)
+        canvas.drawBitmap(scenery.backdrop, null, rect, sprite)
+        drawStrip(canvas, scenery.farCity, Scenery.CITY_WIDTH, horizon - Scenery.FAR_CITY_HEIGHT, horizon, 0.05f)
+        drawStrip(canvas, scenery.nearCity, Scenery.CITY_WIDTH, horizon - Scenery.NEAR_CITY_HEIGHT, horizon, 0.1f)
+        drawGrid(canvas, w, floor)
+        drawStrip(canvas, scenery.ground, Scenery.GROUND_WIDTH, floor, height / scale, 1f)
+        if (engine.phase == Phase.IDLE) return
 
-        for (o in engine.obstacles) drawObstacle(canvas, o, floor)
+        for (o in engine.obstacles) drawObstacle(canvas, scenery, o, floor)
+        drawJumpButton(canvas, w, floor)
         for (p in engine.particles) {
             fill.color = p.color
             fill.alpha = (p.life * 255).toInt()
             canvas.drawCircle(p.x, p.y, p.size, fill)
         }
-        drawGround(canvas, w, floor)
-        playerSprite?.let {
-            val r = PLAYER_RADIUS + PLAYER_MARGIN
-            rect.set(engine.playerX - r, engine.playerY - r, engine.playerX + r, engine.playerY + r)
-            canvas.drawBitmap(it, null, rect, sprite)
-        }
-
-        val left = 20f + leftInset / scale
-        canvas.drawText(playerName, left, 35f, nameText)
-        canvas.drawText("SCORE: ${engine.score}", left, 70f, scoreText)
-        canvas.drawText("HIGH: $highScore", left, 95f, highText)
+        drawPlayer(canvas, scenery, floor)
     }
 
-    private fun drawBackground(canvas: Canvas, w: Float, h: Float) {
-        canvas.drawRect(0f, 0f, w, h, sky)
-        sunSprite?.let {
-            rect.set(w * 0.7f - SUN_SPRITE / 2, h * 0.4f - SUN_SPRITE / 2, w * 0.7f + SUN_SPRITE / 2, h * 0.4f + SUN_SPRITE / 2)
-            canvas.drawBitmap(it, null, rect, sprite)
+    /** A repeating picture across the whole width that scrolls at [pace] times the speed of the track. */
+    private fun drawStrip(canvas: Canvas, picture: Bitmap, length: Float, top: Float, bottom: Float, pace: Float) {
+        var x = -(engine.scroll * pace % length)
+        while (x < engine.width) {
+            rect.set(x, top, x + length, bottom)
+            canvas.drawBitmap(picture, null, rect, sprite)
+            x += length
         }
+    }
 
-        val horizon = h * 0.6f
+    private fun drawGrid(canvas: Canvas, w: Float, floor: Float) {
         var i = 0
-        while (true) {
-            val y = horizon + i * i * 3 + 10
-            if (y > h) break
-            canvas.drawLine(0f, y, w, y, gridPaint)
-            i++
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            gridLines[i++] = x1
+            gridLines[i++] = y1
+            gridLines[i++] = x2
+            gridLines[i++] = y2
         }
-
-        val offset = (engine.scroll * 0.5f) % 100
-        if (gridLines.isEmpty()) gridLines = FloatArray(30 * 4)
-        for (n in 0 until 30) {
-            val x = (n - 10) * 100 - offset
-            gridLines[n * 4] = x + w / 2
-            gridLines[n * 4 + 1] = horizon
-            gridLines[n * 4 + 2] = x * 4
-            gridLines[n * 4 + 3] = h
+        for (row in 0 until GRID_ROWS) {
+            val t = row / GRID_ROWS.toFloat()
+            val y = horizon + (floor - horizon) * t * t
+            line(0f, y, w, y)
+        }
+        val offset = engine.scroll * 0.5f % 100
+        for (column in 0 until GRID_COLUMNS) {
+            val x = (column - GRID_COLUMNS / 2) * 100 - offset
+            line(w / 2 + x * 0.4f, horizon, w / 2 + x, floor)
         }
         canvas.drawLines(gridLines, gridPaint)
     }
 
-    private fun drawObstacle(canvas: Canvas, o: GameEngine.Obstacle, floor: Float) {
-        val top = floor - o.h
-        // The glow was painted around a typical block; stretch it to fit this one.
-        val mx = GLOW_MARGIN * o.w / GLOW_W
-        val my = GLOW_MARGIN * o.h / GLOW_H
-        blockGlows.getOrNull(o.colorIndex)?.let {
-            rect.set(o.x - mx, top - my, o.x + o.w + mx, floor + my)
-            canvas.drawBitmap(it, null, rect, sprite)
-        }
-        fill.color = OBSTACLE_COLORS[o.colorIndex]
-        canvas.drawRect(o.x, top, o.x + o.w, floor, fill)
-        fill.color = 0x80FFFFFF.toInt()
-        canvas.drawRect(o.x, top, o.x + 5, floor, fill)
+    private fun drawObstacle(canvas: Canvas, scenery: Scenery, o: GameEngine.Obstacle, floor: Float) {
+        val tall = o.h > 60
+        val picture = (if (tall) scenery.tallBlocks else scenery.lowBlocks)[o.colorIndex]
+        val mx = MARGIN * o.w / Scenery.BLOCK_WIDTH
+        val my = MARGIN * o.h / (if (tall) Scenery.TALL_BLOCK else Scenery.LOW_BLOCK)
+        rect.set(o.x - mx, floor - o.h - my, o.x + o.w + mx, floor + my)
+        canvas.drawBitmap(picture, null, rect, sprite)
     }
 
-    /** The purple ground line with the green JUMP button under it. */
-    private fun drawGround(canvas: Canvas, w: Float, floor: Float) {
-        fill.color = BACKGROUND
-        canvas.drawRect(0f, floor, w, floor + GROUND_HEIGHT + 1, fill)
-        fill.color = PURPLE
-        canvas.drawRect(0f, floor, w, floor + 4, fill)
-        if (engine.phase != Phase.RUNNING) return
+    private fun drawPlayer(canvas: Canvas, scenery: Scenery, floor: Float) {
+        val x = engine.playerX
+        val y = engine.playerY
+        val air = ((floor - PLAYER_RADIUS - y) / 120f).coerceIn(0f, 1f)
+        fill.color = Color.BLACK
+        fill.alpha = (150 * (1 - air * 0.7f)).toInt()
+        val shadow = 30 - 12 * air
+        canvas.drawOval(x - shadow, floor - 3, x + shadow, floor + 5, fill)
 
-        val shrink = if (pressed) 1.5f else 0f
-        val halfWidth = min(w * 0.3f, 240f) - shrink * 3
-        rect.set(w / 2 - halfWidth, floor + 11 + shrink, w / 2 + halfWidth, floor + GROUND_HEIGHT - 5 - shrink)
-        fill.color = BUTTON_EDGE
-        canvas.drawRoundRect(rect, rect.height() / 2, rect.height() / 2, fill)
-        rect.inset(4f, 4f)
-        fill.color = Color.GREEN
-        canvas.drawRoundRect(rect, rect.height() / 2, rect.height() / 2, fill)
-        canvas.drawText("JUMP", w / 2, rect.centerY() - (jumpText.ascent() + jumpText.descent()) / 2, jumpText)
+        canvas.save()
+        canvas.rotate((engine.velocityY * 0.02f).coerceIn(-12f, 12f), x, y)
+        val halfWidth = Scenery.PLAYER_WIDTH / 2 + MARGIN
+        val feet = y + PLAYER_RADIUS
+        rect.set(x - halfWidth, feet - Scenery.PLAYER_HEIGHT - MARGIN, x + halfWidth, feet + MARGIN)
+        canvas.drawBitmap(scenery.player, null, rect, sprite)
+        canvas.restore()
+    }
+
+    private fun drawJumpButton(canvas: Canvas, w: Float, floor: Float) {
+        if (engine.phase != Phase.RUNNING) return
+        val halfWidth = min(w * 0.38f, 260f)
+        val middle = floor + (height / scale - floor) * 0.55f
+        rect.set(w / 2 - halfWidth, middle - 42, w / 2 + halfWidth, middle + 42)
+        fill.color = if (pressed) JUMP_GREEN else 0xE6052412.toInt()
+        canvas.drawRoundRect(rect, 42f, 42f, fill)
+        for ((thickness, alpha) in GLOW) {
+            buttonLine.strokeWidth = thickness
+            buttonLine.alpha = alpha
+            canvas.drawRoundRect(rect, 42f, 42f, buttonLine)
+        }
+        jumpText.color = if (pressed) Color.BLACK else JUMP_GREEN
+        canvas.drawText("JUMP", w / 2, middle - (jumpText.ascent() + jumpText.descent()) / 2, jumpText)
+    }
+
+    private fun drawHud(canvas: Canvas) {
+        val top = topInset / scale
+        val middle = engine.width / 2
+        canvas.drawText(playerName, 26f, top + 44, nameText)
+        canvas.drawText("BEST $highScore", 26f, top + 70, bestText)
+
+        val pop = 1 + 0.25f * scorePop / POP_TIME
+        canvas.save()
+        canvas.scale(pop, pop, middle, top + 145)
+        canvas.drawText(shownScore.toString(), middle, top + 175, scoreText)
+        canvas.restore()
+        if (bestAtStart in 1 until shownScore) canvas.drawText("NEW BEST!", middle, top + 215, recordText)
+
+        if (showHint && engine.phase == Phase.RUNNING) {
+            hintText.alpha = (190 + 65 * sin(clock * 6)).toInt()
+            canvas.drawText("TAP ANYWHERE TO JUMP", middle, horizon + 50, hintText)
+        }
     }
 
     private companion object {
-        /** Height of the play area, the same as the web version's canvas. */
-        const val WORLD_HEIGHT = 350f
-        const val GROUND_HEIGHT = 56f
+        /** An upright phone shows this much of the track. Wider screens show more. */
+        const val WORLD_WIDTH = 540f
+        const val MIN_WORLD_HEIGHT = 860f
+        const val PLAYER_X = 100f
 
-        /** On squarer screens the world is zoomed out so there is always time to react. */
-        const val MIN_WORLD_WIDTH = 700f
+        const val GRID_ROWS = 9
+        const val GRID_COLUMNS = 60
+        const val POP_TIME = 0.2f
+        const val SHAKE_TIME = 0.4f
 
-        const val SUN_SPRITE = 260f
-        const val PLAYER_MARGIN = 30f
-        const val GLOW_W = 40f
-        const val GLOW_H = 60f
-        const val GLOW_MARGIN = 24f
-
-        const val BACKGROUND = 0xFF050011.toInt()
-        const val HORIZON = 0xFF2A003B.toInt()
-        const val SUN = 0xFFFF0080.toInt()
-        const val BUTTON_EDGE = 0xFF005E24.toInt()
+        const val JUMP_GREEN = 0xFF2BFF6A.toInt()
+        val GLOW = listOf(12f to 25, 7f to 45, 3f to 255)
     }
 }

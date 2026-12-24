@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Menus fill the width of a phone (-1 is match_parent) but not of a tablet. -->
+    <item name="column" type="dimen">-1</item>
+</resources>
