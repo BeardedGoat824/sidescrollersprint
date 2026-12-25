@@ -81,8 +81,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # The real songs aren't in git. A test tone on the menu shows that the finished app plays music.
       - name: Build
-        run: ./gradlew assembleRelease assembleDebugAndroidTest
+        run: |
+          mkdir -p app/src/main/assets/music
+          cp app/src/androidTest/assets/run-tone.mp3 app/src/main/assets/music/menu-tone.mp3
+          ./gradlew assembleRelease assembleDebugAndroidTest
 
       - uses: reactivecircus/android-emulator-runner@v2
         with:

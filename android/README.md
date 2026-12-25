@@ -16,6 +16,7 @@ coming, the same as on the web.
 | `GameView.kt` | Draws everything and runs the game once per screen refresh. |
 | `Scenery.kt` | Loads the art and adds the glow around the goat and the boxes. |
 | `Leaderboard.kt` | Global top 5, in the same Firebase database the web game used. |
+| `Music.kt` | Plays the soundtrack: one song per screen, and a different one each run. |
 | `MainActivity.kt` | Menu, pause, countdown, crash and how-to-play screens. |
 
 They are in `app/src/main/java/com/beardedgoat/sidescrollersprint/`. To change the difficulty,
@@ -43,6 +44,26 @@ Actions):
 - `SIGNING_KEY_PASSWORD`: the `storePassword` from `keystore.properties`
 
 For every update you hand out, raise `versionCode` in `app/build.gradle.kts`.
+
+## The music
+
+The songs are private and this project is public, so they aren't here and Git ignores their folder.
+The app works without them, just without music. That includes the APK that GitHub builds.
+
+To build the app with music, put MP3s in `app/src/main/assets/music/`. The start of each file name
+says where the song plays:
+
+- `menu-….mp3`: the menu, over and over.
+- `run-….mp3`: the runs, a different one each time. Add as many as you like.
+- `crash-….mp3`: the crash screen, once.
+- `record-….mp3`: the crash screen after a new high score, once.
+- `pause-….mp3`: the pause screen. The run's song waits and then carries on.
+- `about-….mp3`: How to Play.
+
+Songs that repeat need one more step, or there is a tiny hiccup at every repeat. Cut the song so
+that its end leads into its start, then run this (it needs `ffmpeg`):
+
+    python3 tools/make-loop.py my-loop.wav app/src/main/assets/music/run-my-song.mp3
 
 ## The art
 

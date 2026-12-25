@@ -11,7 +11,9 @@ import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.net.toUri
 import androidx.core.view.isVisible
+import androidx.media3.common.Player
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -50,6 +52,8 @@ class MainActivityTest {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         // Nothing listens here, so the tests never touch the real leaderboard.
         MainActivity.leaderboard = Leaderboard("http://127.0.0.1:9")
+        // Pretend songs: a simulated phone can't play them, but the app still picks and starts them.
+        MainActivity.songs = { listOf("menu-a", "run-a", "run-b", "run-c", "crash-a", "record-a", "pause-a", "about-a").map { "file:///none/$it.mp3".toUri() } }
         RuntimeEnvironment.getApplication().getSharedPreferences("game", Context.MODE_PRIVATE).edit().clear().commit()
         activity = controller.setup().get()
         passTime(32)
@@ -148,6 +152,109 @@ class MainActivityTest {
         assertEquals(again.getString(R.string.sound_off), again.findViewById<View>(R.id.sound).contentDescription)
     }
 
+    private val Player.song get() = currentMediaItem?.localConfiguration?.uri?.lastPathSegment?.removeSuffix(".mp3")
+    private val Player.repeats get() = repeatMode == Player.REPEAT_MODE_ONE
+
+    /** The song that should be coming out of the speaker, or null for silence. */
+    private val playing: String?
+        get() = listOf(activity.music.main, activity.music.interlude).filter { it.playWhenReady }
+            .also { assertTrue("never two songs at once", it.size < 2) }.singleOrNull()?.song
+
+    private fun crash() {
+        while (engine.phase == Phase.RUNNING) passTime(16)
+    }
+
+    @Test fun `each screen has its own song`() {
+        val main = activity.music.main
+        assertEquals("menu-a", playing)
+        assertTrue(main.repeats)
+        view(R.id.about_open).performClick()
+        assertEquals("about-a", playing)
+        view(R.id.about_close).performClick()
+        assertEquals("menu-a", playing)
+        view(R.id.about_open).performClick()
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals("the back button works too", "menu-a", playing)
+
+        startAs("goat")
+        val runs = mutableListOf(playing)
+        repeat(3) {
+            assertTrue(main.repeats)
+            crash()
+            assertEquals("crash-a", playing)
+            assertFalse("the crash song plays once", main.repeats)
+            passTime(600)
+            view(R.id.retry).performClick()
+            runs += playing
+        }
+        assertEquals("every song gets a turn", setOf("run-a", "run-b", "run-c"), runs.take(3).toSet())
+        assertEquals("then they start over", runs[0], runs[3])
+
+        activity.onBackPressedDispatcher.onBackPressed()
+        view(R.id.pause_menu).performClick()
+        assertEquals("menu-a", playing)
+    }
+
+    @Test fun `a pause has its own song, then the run's song carries on`() {
+        startAs("goat")
+        passTime(500)
+        val run = playing
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals("pause-a", playing)
+        assertEquals("the run's song waits", run, activity.music.main.song)
+        view(R.id.sound).performClick()
+        assertEquals(null, playing)
+        view(R.id.sound).performClick()
+        assertEquals("pause-a", playing)
+
+        view(R.id.resume).performClick()
+        passTime(1000)
+        assertEquals("silent during the countdown", null, playing)
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals("paused again", "pause-a", playing)
+        view(R.id.resume).performClick()
+        passTime(1600)
+        assertEquals(Phase.RUNNING, engine.phase)
+        assertEquals(run, playing)
+    }
+
+    @Test fun `music stops when leaving the app`() {
+        controller.pause()
+        assertEquals(null, playing)
+        controller.resume()
+        assertEquals("menu-a", playing)
+
+        startAs("goat")
+        passTime(500)
+        controller.pause()
+        assertEquals(null, playing)
+        controller.resume()
+        assertEquals("the run is paused after coming back", "pause-a", playing)
+    }
+
+    @Test fun `the sound button silences the music everywhere`() {
+        view(R.id.sound).performClick()
+        assertEquals(null, playing)
+        view(R.id.about_open).performClick()
+        assertEquals(null, playing)
+        view(R.id.about_close).performClick()
+        startAs("goat")
+        assertEquals(null, playing)
+        crash()
+        assertEquals(null, playing)
+        view(R.id.sound).performClick()
+        assertEquals("crash-a", playing)
+    }
+
+    @Test fun `works without any songs`() {
+        MainActivity.songs = { emptyList() }
+        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        startAs("goat")
+        crash()
+        assertEquals(null, activity.music.main.song)
+        assertTrue(view(R.id.game_over_panel).isVisible)
+    }
+
     @Test fun `back button pauses, then goes to the menu`() {
         startAs("goat")
         passTime(500)
@@ -180,6 +287,8 @@ class MainActivityTest {
         }
         assertEquals(5, engine.score)
         assertTrue(view(R.id.new_record).isVisible)
+        assertEquals("a new high score has its own song", "record-a", playing)
+        assertFalse(activity.music.main.repeats)
         screenshot("crash")
         passTime(600)
         screenshot("new_record")

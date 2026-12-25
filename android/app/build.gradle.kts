@@ -20,8 +20,8 @@ android {
         applicationId = "com.beardedgoat.sidescrollersprint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "2.2.1"
+        versionCode = 9
+        versionName = "2.4.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -63,6 +63,7 @@ kotlin {
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-ktx:1.11.0")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303") // android.jar only has stubs of org.json
