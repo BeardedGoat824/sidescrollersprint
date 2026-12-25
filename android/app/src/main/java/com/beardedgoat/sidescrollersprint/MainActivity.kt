@@ -32,7 +32,6 @@ import kotlin.math.max
 class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: SharedPreferences
-    private lateinit var sounds: Sounds
     internal lateinit var music: Music
     private val network = Executors.newSingleThreadExecutor()
 
@@ -56,7 +55,6 @@ class MainActivity : ComponentActivity() {
         setContentView(R.layout.activity_main)
         volumeControlStream = AudioManager.STREAM_MUSIC
         prefs = getSharedPreferences("game", MODE_PRIVATE)
-        sounds = Sounds(this)
         music = Music(this, songs(this))
 
         game = findViewById(R.id.game)
@@ -85,7 +83,7 @@ class MainActivity : ComponentActivity() {
         findViewById<View>(R.id.about_open).setOnClickListener { showAbout(true) }
         findViewById<View>(R.id.about_close).setOnClickListener { showAbout(false) }
         pauseButton.setOnClickListener { pause() }
-        soundButton.setOnClickListener { setMuted(!sounds.muted) }
+        soundButton.setOnClickListener { setMuted(!music.muted) }
         findViewById<View>(R.id.resume).setOnClickListener { showCountdown(3) }
         findViewById<View>(R.id.pause_menu).setOnClickListener { showMenu() }
         findViewById<View>(R.id.game_over_menu).setOnClickListener { showMenu() }
@@ -187,7 +185,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onGameOver(score: Int) {
-        sounds.playGameOver()
         game.performHapticFeedback(
             if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS,
         )
@@ -214,7 +211,6 @@ class MainActivity : ComponentActivity() {
 
     private fun setMuted(muted: Boolean) {
         prefs.edit { putBoolean(KEY_MUTED, muted) }
-        sounds.muted = muted
         music.muted = muted
         soundButton.setImageResource(if (muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on)
         soundButton.contentDescription = getString(if (muted) R.string.sound_off else R.string.sound_on)
@@ -326,19 +322,16 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         music.leaveApp() // before pausing, or the pause song would start
         pause()
-        sounds.pause()
     }
 
     override fun onResume() {
         super.onResume()
-        sounds.resume()
         music.returnToApp()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         network.shutdown()
-        sounds.release()
         music.release()
     }
 

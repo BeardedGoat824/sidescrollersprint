@@ -1,7 +1,6 @@
 package com.beardedgoat.sidescrollersprint
 
 import android.content.Context
-import android.media.SoundPool
 import android.net.Uri
 import android.util.Log
 import android.view.View
@@ -180,15 +179,5 @@ class SmokeTest {
         Log.i("SongJoin", result)
         assertTrue(result, misses.max() < 100)
         assertTrue(result, drift < 100)
-    }
-
-    @Test fun soundFileLoads() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val pool = SoundPool.Builder().build()
-        val loaded = CountDownLatch(1)
-        pool.setOnLoadCompleteListener { _, _, status -> if (status == 0) loaded.countDown() }
-        pool.load(context, R.raw.gameover, 1)
-        assertTrue(loaded.await(10, TimeUnit.SECONDS))
-        pool.release()
     }
 }
