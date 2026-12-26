@@ -70,7 +70,7 @@ class LeaderboardTest {
         assertEquals(emptyList<String>(), writes)
 
         leaderboard.submit("BILLY GOAT", 11)
-        assertTrue(writes.single().startsWith("PUT /scores/BILLY%20GOAT.json?auth=pass "))
+        assertTrue(writes.single().startsWith("PUT /carnival/BILLY%20GOAT.json?auth=pass "))
         val sent = JSONObject(writes.single().substringAfter("auth=pass "))
         assertEquals("BILLY GOAT", sent.getString("name"))
         assertEquals(11, sent.getInt("score"))
@@ -118,7 +118,7 @@ class LeaderboardTest {
     @Test fun `still saves scores while anonymous sign-in is off`() {
         answer = { method, uri -> if ("signUp" in uri) 400 to """{"error":{"message":"ADMIN_ONLY_OPERATION"}}""" else 200 to if (method == "GET") "null" else "{}" }
         leaderboard.submit("GOAT", 7)
-        assertTrue(writes.single().startsWith("PUT /scores/GOAT.json {"))
+        assertTrue(writes.single().startsWith("PUT /carnival/GOAT.json {"))
         assertTrue("uid" !in writes.single())
     }
 

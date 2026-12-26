@@ -7,8 +7,11 @@ import java.io.IOException
 import java.net.URLEncoder
 
 /**
- * The global high scores, in a Firebase database: scores/NAME = {name, score, timestamp, uid}. Uses
+ * The global high scores, in a Firebase database: carnival/NAME = {name, score, timestamp, uid}. Uses
  * Firebase's plain web address API, so the app needs no Firebase library.
+ *
+ * The Android game has its own list, as the "scores" list next to it is full of scores from a 3D
+ * version of the web game. That one counted the distance, so its scores run into the thousands.
  *
  * A name belongs to the first [account] that saves a score under it. The rules in
  * firebase/database.rules.json make the database insist on that too.
@@ -27,12 +30,12 @@ class Leaderboard(
 
     fun top(count: Int): List<Entry> {
         val body = try {
-            Http.request("GET", "$baseUrl/scores.json?orderBy=%22score%22&limitToLast=$count")
+            Http.request("GET", "$baseUrl/$LIST.json?orderBy=%22score%22&limitToLast=$count")
         } catch (e: Http.Refused) {
             // Firebase only sorts for us if the database has an index on "score". If it hasn't,
             // it answers 400, so get the scores unsorted instead.
             if (e.code != 400) throw e
-            Http.request("GET", "$baseUrl/scores.json")
+            Http.request("GET", "$baseUrl/$LIST.json")
         }
         return parse(body).take(count)
     }
@@ -55,15 +58,17 @@ class Leaderboard(
         val body = JSONObject().put("name", clean(name)).put("score", score)
             .put("timestamp", JSONObject().put(".sv", "timestamp")) // the server fills in its own time
         if (pass != null) body.put("uid", pass.uid)
-        Http.request("PUT", "$baseUrl/scores/$key.json" + if (pass != null) "?auth=${pass.token}" else "", body.toString())
+        Http.request("PUT", "$baseUrl/$LIST/$key.json" + if (pass != null) "?auth=${pass.token}" else "", body.toString())
     }
 
     private fun saved(name: String): JSONObject? {
         val key = keyFor(name) ?: return null
-        return JSONTokener(Http.request("GET", "$baseUrl/scores/$key.json")).nextValue() as? JSONObject
+        return JSONTokener(Http.request("GET", "$baseUrl/$LIST/$key.json")).nextValue() as? JSONObject
     }
 
     companion object {
+        private const val LIST = "carnival"
+
         /**
          * The database key for a player name, or null if nothing usable is left of it. An empty
          * key must never be used: it would point at the whole list and overwrite everybody.
