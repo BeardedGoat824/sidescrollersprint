@@ -19,13 +19,6 @@ class GameEngineTest {
         }
     }
 
-    /** Jumps when the next block is close enough, like a decent player. */
-    private fun autopilot() {
-        val next = engine.obstacles.firstOrNull { it.x + it.w > engine.playerX - 25 } ?: return
-        val secondsAway = (next.x + next.w / 2 - engine.playerX) / engine.speed
-        if (secondsAway < 0.4f) engine.jump()
-    }
-
     @Test fun `the first block takes two seconds to arrive on any screen`() {
         for ((width, playerX) in listOf(800f to 80f, 540f to 100f)) {
             engine.resize(width, 900f, playerX)
@@ -66,46 +59,195 @@ class GameEngineTest {
         }
     }
 
+    /** How high a jump gets if the finger comes up after [hold] seconds. */
+    private fun height(hold: Float, fps: Int = 60): Float {
+        engine.start()
+        run(1f, fps)
+        engine.jump()
+        var top = engine.playerY
+        run(hold, fps) { top = minOf(top, engine.playerY) }
+        engine.release()
+        run(0.8f, fps) { top = minOf(top, engine.playerY) }
+        return ground - top
+    }
+
+    @Test fun `a quick tap is a hop and a long press a full jump`() {
+        for (fps in listOf(30, 60, 90, 120)) {
+            assertEquals("quickest tap at $fps fps", 70f, height(0f, fps), 9f)
+            assertEquals("slow tap at $fps fps", 87f, height(0.11f, fps), 9f)
+            assertEquals("long press at $fps fps", 120f, height(0.4f, fps), 1.5f)
+        }
+        assertTrue("the longer, the higher", height(0.05f) < height(0.13f) && height(0.13f) < height(0.2f))
+    }
+
     @Test fun `cannot jump again in mid air`() {
         var jumps = 0
         engine.onJump = { jumps++ }
         engine.start()
-        engine.jump() // still falling in
-        assertEquals(0, jumps)
+        engine.jump() // still falling in, and far from the ground
         run(1f)
+        assertEquals(0, jumps)
         engine.jump()
         engine.update(1f / 60)
         engine.jump()
+        run(0.7f)
         assertEquals(1, jumps)
     }
 
-    @Test fun `a good player can survive to top speed`() = survives(width = 800f, playerX = 80f, topSpeed = GameEngine.MAX_SPEED)
-
-    @Test fun `an upright phone is slower but just as fair`() = survives(width = 540f, playerX = 100f, topSpeed = 440 / GameEngine.MIN_SIGHT)
-
-    private fun survives(width: Float, playerX: Float, topSpeed: Float) {
-        for (seed in 1..20) {
-            val engine = GameEngine(Random(seed))
-            engine.resize(width, 900f, playerX)
+    @Test fun `a tap just before landing still counts`() {
+        for ((early, counts) in listOf(0.03f to true, 0.1f to true, 0.2f to false)) {
+            var jumps = 0
             engine.start()
-            repeat(60 * 90) {
-                val next = engine.obstacles.firstOrNull { it.x + it.w > engine.playerX - 25 }
-                if (next != null && (next.x + next.w / 2 - engine.playerX) / engine.speed < 0.4f) engine.jump()
-                engine.update(1f / 60)
-            }
-            assertEquals("seed $seed", Phase.RUNNING, engine.phase)
-            assertEquals(topSpeed, engine.speed, 0.01f)
-            assertTrue("score ${engine.score}", engine.score > 40)
+            run(1f)
+            engine.jump()
+            engine.onJump = { jumps++ }
+            run(0.8f - early)
+            assertFalse(engine.grounded)
+            engine.jump()
+            engine.release()
+            run(0.25f)
+            assertEquals("$early seconds early", if (counts) 1 else 0, jumps)
         }
     }
 
-    @Test fun `each block scores once`() {
+    /** Plays with the [Bot] until it crashes or reaches [goal]. */
+    private fun play(engine: GameEngine, from: Act = Act.MIDWAY, goal: Int, late: Float = 0f, eachFrame: () -> Unit = {}) {
+        val bot = Bot(engine).also { it.late = late }
+        engine.start(from)
+        while (engine.phase == Phase.RUNNING && engine.score < goal) {
+            bot.play()
+            engine.update(1f / 60)
+            eachFrame()
+        }
+    }
+
+    private fun phone(seed: Int) = GameEngine(Random(seed)).apply { resize(540f, 900f, 100f) }
+    private fun tablet(seed: Int) = GameEngine(Random(seed)).apply { resize(800f, 900f, 80f) }
+
+    @Test fun `every act can be survived, to the end and long after`() {
+        for (seed in 1..30) for ((engine, top) in listOf(phone(seed) to 440 / GameEngine.MIN_SIGHT, tablet(seed) to GameEngine.MAX_SPEED)) {
+            val acts = mutableListOf<Act>()
+            val met = mutableSetOf<Kind>()
+            engine.onAct = {
+                assertTrue("the track is empty when the scenery changes", engine.obstacles.isEmpty())
+                acts += it
+            }
+            play(engine, goal = 400) { engine.obstacles.forEach { met += it.kind } }
+            assertEquals("seed $seed, ${engine.act} at ${engine.score}", Phase.RUNNING, engine.phase)
+            assertEquals(Act.entries, acts)
+            assertEquals("everything turned up", Kind.entries.toSet() - Kind.TWINS, met)
+            assertEquals(top, engine.speed, 0.01f)
+        }
+    }
+
+    @Test fun `there is room for a small mistake`() {
+        for (late in listOf(-0.05f, 0.05f)) for (act in Act.entries) for (seed in 1..10) {
+            val engine = phone(seed)
+            play(engine, from = act, goal = act.from + 40, late = late)
+            assertEquals("$late late, seed $seed, ${engine.act} at ${engine.score}", Phase.RUNNING, engine.phase)
+        }
+    }
+
+    @Test fun `it keeps getting harder`() {
+        fun secondsFor(from: Int, points: Int): Float = (1..20).map { seed ->
+            val engine = phone(seed)
+            play(engine, goal = from)
+            var frames = 0
+            val bot = Bot(engine)
+            while (engine.score < from + points) {
+                bot.play()
+                engine.update(1f / 60)
+                assertEquals(Phase.RUNNING, engine.phase)
+                frames++
+            }
+            frames / 60f
+        }.average().toFloat()
+        val pace = listOf(5, 130, 180, 230).map { secondsFor(it, 30) }
+        assertEquals("each stretch is quicker than the one before: $pace", pace.sortedDescending(), pace)
+        assertTrue("$pace", pace.last() < pace.first() * 0.75f)
+    }
+
+    @Test fun `obstacles are always in sight for long enough`() {
+        val engine = phone(3)
+        val seen = HashMap<GameEngine.Obstacle, Float>()
+        val bot = Bot(engine)
         engine.start()
-        run(20f, eachFrame = ::autopilot)
-        val stillAhead = engine.obstacles.count { !it.passed }
+        while (engine.score < 200) {
+            bot.play()
+            engine.update(1f / 60)
+            for (o in engine.obstacles) if (o.x > engine.playerX && o.x < engine.width) seen[o] = (seen[o] ?: 0f) + 1f / 60
+            for (o in engine.obstacles) if (o.passed) seen.remove(o)?.let { assertTrue("${o.kind} for $it", it > 0.68f) }
+        }
+    }
+
+    @Test fun `a jack stays shut until just before you get there`() {
+        val engine = phone(2)
+        engine.start(Act.GHOST_TRAIN)
+        while (engine.obstacles.isEmpty()) engine.update(1f / 60)
+        val jack = engine.obstacles.single()
+        assertEquals(Kind.JACK, jack.kind)
+        while ((jack.middle - engine.playerX) / engine.speed > 0.62f) engine.update(1f / 60)
+        assertEquals(GameEngine.JACK_SHUT, jack.h, 0f)
+        run(engine, 0.2f)
+        assertEquals("all the way out in time to react", jack.fullHeight, jack.h, 0f)
+        assertTrue((jack.middle - engine.playerX) / engine.speed > 0.35f)
+    }
+
+    private fun run(engine: GameEngine, seconds: Float) = repeat((seconds * 60).toInt()) { engine.update(1f / 60) }
+
+    @Test fun `jumping into a trapeze is a crash and staying down is a point`() {
+        for (jump in listOf(false, true)) {
+            val engine = phone(5)
+            engine.start(Act.BIG_TOP)
+            while (engine.obstacles.isEmpty()) engine.update(1f / 60)
+            val trapeze = engine.obstacles.first()
+            assertEquals(Kind.TRAPEZE, trapeze.kind)
+            while (!trapeze.passed && engine.phase == Phase.RUNNING) {
+                if (jump && (trapeze.middle - engine.playerX) / engine.speed < 0.3f) engine.jump()
+                engine.update(1f / 60)
+            }
+            assertEquals(if (jump) Phase.GAME_OVER else Phase.RUNNING, engine.phase)
+            assertEquals(Act.BIG_TOP.from + if (jump) 0 else 1, engine.score)
+        }
+    }
+
+    @Test fun `near misses are worth a point more, but don't come for free`() {
+        var close = 0
+        var points = 0
+        for (seed in 1..20) for (late in listOf(-0.12f, -0.06f, 0f, 0.06f, 0.1f)) {
+            val engine = phone(seed)
+            var here = 0
+            var passed = 0
+            engine.onNearMiss = { here++ }
+            val bot = Bot(engine).also { it.late = late }
+            engine.start()
+            while (engine.phase == Phase.RUNNING && engine.score < 60) {
+                bot.play()
+                engine.update(1f / 60)
+                passed = engine.score - here
+            }
+            close += here
+            points += passed
+        }
+        assertTrue("$close of $points", close > points / 50 && close < points / 4)
+    }
+
+    @Test fun `tickets can be reached and are counted`() {
+        var counted = 0
+        engine.onTicket = { counted++ }
+        engine.resize(540f, 900f, 100f)
+        play(engine, goal = 100)
+        assertEquals(counted + GameEngine.STRONGMAN_PRIZE, engine.tickets)
+        assertTrue("$counted tickets", counted in 15..80)
+        engine.start()
+        assertEquals("a new run starts at none", 0, engine.tickets)
+    }
+
+    @Test fun `each block scores once`() {
+        play(engine, goal = 20)
         assertEquals(Phase.RUNNING, engine.phase)
-        assertTrue(engine.score in 8..20)
-        assertTrue(stillAhead <= 2)
+        assertTrue(engine.score in 20..21)
+        assertTrue(engine.obstacles.count { !it.passed } <= 2)
     }
 
     @Test fun `the scenery moves behind the menu but nothing else does`() {

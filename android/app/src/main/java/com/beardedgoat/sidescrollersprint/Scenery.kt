@@ -11,72 +11,97 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import com.beardedgoat.sidescrollersprint.GameEngine.Companion.EMBER
+import com.beardedgoat.sidescrollersprint.GameEngine.Companion.GOLD
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.OBSTACLE_COLORS
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.POISON
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/**
- * The pictures the game is made of. Glows are slow to blur, so they are painted once per screen
- * size and [GameView] only copies them. All sizes are in world units; [scale] is pixels per unit.
- */
-class Scenery(
-    private val resources: Resources,
-    private val scale: Float,
-    private val worldWidth: Float,
-    private val worldHeight: Float,
-    private val floor: Float,
-    private val horizon: Float,
-) {
-    private val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+/** Loads pictures and paints glows around them. All sizes are in world units; [scale] is pixels per unit. */
+open class Painter(private val resources: Resources, private val scale: Float) {
+    protected val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    val backdrop = paintBackdrop()
-    val farFair = picture(R.drawable.fair_far)
-    val nearFair = picture(R.drawable.fair_near)
-    val stage = picture(R.drawable.stage)
-    /** The goat's running steps, and then its jump. */
-    val goat = picture(R.drawable.goat).let { sheet ->
-        val w = sheet.width / (GOAT_STEPS + 1)
-        List(GOAT_STEPS + 1) {
-            withGlow(sheet, Rect(it * w, 0, (it + 1) * w, sheet.height), GOAT_WIDTH, GOAT_HEIGHT, intArrayOf(POISON)).single()
-        }
-    }
-    val lowBlocks = withGlow(picture(R.drawable.block_low), null, BLOCK_WIDTH, LOW_BLOCK, OBSTACLE_COLORS)
-    val tallBlocks = withGlow(picture(R.drawable.block_tall), null, BLOCK_WIDTH, TALL_BLOCK, OBSTACLE_COLORS)
-
-    private fun picture(id: Int): Bitmap =
+    protected fun picture(id: Int): Bitmap =
         BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false })
 
-    private fun bitmap(w: Float, h: Float, draw: Canvas.() -> Unit): Bitmap {
+    protected fun bitmap(w: Float, h: Float, draw: Canvas.() -> Unit): Bitmap {
         val bitmap = Bitmap.createBitmap((w * scale).roundToInt(), (h * scale).roundToInt(), Bitmap.Config.ARGB_8888)
         Canvas(bitmap).apply { scale(scale, scale) }.draw()
         return bitmap
     }
 
-    private fun glow(blur: Float) = BlurMaskFilter((blur * scale).coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
+    protected fun glow(blur: Float) = BlurMaskFilter((blur * scale).coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
 
-    private fun fade(top: Float, bottom: Float, vararg colors: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(0f, top, 0f, bottom, colors, null, Shader.TileMode.CLAMP)
+    protected fun withGlow(id: Int, w: Float, h: Float, color: Int) = withGlow(picture(id), null, w, h, intArrayOf(color)).single()
+
+    /**
+     * A picture, or [part] of one, with an eerie glow around its outline and [Scenery.MARGIN] around
+     * that, once in each colour.
+     */
+    protected fun withGlow(source: Bitmap, part: Rect?, w: Float, h: Float, colors: IntArray): List<Bitmap> {
+        val shape = bitmap(w, h) { drawBitmap(source, part, RectF(0f, 0f, w, h), smooth) }
+        // Soft light, then a hard edge.
+        val halos = listOf(10f, 3f).map { blur ->
+            val offset = IntArray(2)
+            shape.extractAlpha(Paint().apply { maskFilter = glow(blur) }, offset) to offset
+        }
+        return colors.map { color ->
+            bitmap(w + 2 * Scenery.MARGIN, h + 2 * Scenery.MARGIN) {
+                scale(1 / this@Painter.scale, 1 / this@Painter.scale) // back to pixels
+                val margin = Scenery.MARGIN * this@Painter.scale
+                val paint = Paint().apply { this.color = color }
+                for ((halo, offset) in halos) {
+                    repeat(3) { drawBitmap(halo, margin + offset[0], margin + offset[1], paint) }
+                }
+                drawBitmap(shape, margin, margin, null)
+            }
+        }
+    }
+}
+
+/**
+ * The pictures one act is made of. Glows are slow to blur, so they are painted once per screen
+ * size, ahead of time and in the background, and [GameView] only copies them.
+ */
+class Scenery(
+    resources: Resources,
+    scale: Float,
+    private val worldWidth: Float,
+    private val worldHeight: Float,
+    private val floor: Float,
+    private val horizon: Float,
+    val act: Act,
+) : Painter(resources, scale) {
+    private val look = act.look
+
+    val backdrop = paintBackdrop()
+    val farFair = picture(look.far)
+    val nearFair = picture(look.near)
+
+    val lowBlocks = withGlow(picture(look.box), null, BLOCK_WIDTH, LOW_BLOCK, OBSTACLE_COLORS)
+    val tallBlocks = withGlow(picture(R.drawable.block_tall), null, BLOCK_WIDTH, TALL_BLOCK, OBSTACLE_COLORS)
+    val jackBox = onlyFor(Kind.JACK) { withGlow(R.drawable.jack_box, JACK_BOX_WIDTH, GameEngine.JACK_SHUT, GameEngine.VIOLET) }
+    val jack = onlyFor(Kind.JACK) { withGlow(R.drawable.jack, BLOCK_WIDTH, JACK_HEIGHT, GameEngine.VIOLET) }
+    val trapeze = onlyFor(Kind.TRAPEZE) { withGlow(R.drawable.trapeze, TRAPEZE_WIDTH, TRAPEZE_HEIGHT, GameEngine.BLOOD) }
+    val hoopFar = onlyFor(Kind.HOOP) { withGlow(R.drawable.hoop_far, HOOP_WIDTH, HOOP_HEIGHT, EMBER) }
+    val hoopNear = onlyFor(Kind.HOOP) { withGlow(R.drawable.hoop_near, HOOP_WIDTH, HOOP_HEIGHT, EMBER) }
+    val weight = onlyFor(Kind.WEIGHT) { withGlow(R.drawable.weight, WEIGHT_SIZE, WEIGHT_SIZE, EMBER) }
+
+    /** Holding his weights up, and throwing one. */
+    val strongman = if (act != Act.STRONGMAN) emptyList() else picture(R.drawable.strongman).let { sheet ->
+        List(2) { withGlow(sheet, Rect(it * sheet.width / 2, 0, (it + 1) * sheet.width / 2, sheet.height), STRONGMAN_WIDTH, STRONGMAN_HEIGHT, intArrayOf(EMBER)).single() }
     }
 
-    /** The night sky, the grinning moon and the dark ground under them. */
+    private fun onlyFor(kind: Kind, paint: () -> Bitmap) = if (kind in act.kinds) paint() else null
+
+    /** The sky, the grinning moon and the dark ground under them. */
     private fun paintBackdrop() = bitmap(worldWidth, worldHeight) {
         val x = worldWidth / 2
         val side = max(worldWidth, horizon) // the sky picture is square
-        drawBitmap(picture(R.drawable.sky), null, RectF(x - side / 2, horizon - side, x + side / 2, horizon), smooth)
-
-        // To the right, and on short phones lower down, so it is not behind the score.
-        val moonX = worldWidth * 0.71f
-        val moonY = if (worldWidth < worldHeight) max(horizon - MOON_HEIGHT, 195 + MOON_RADIUS) else horizon - MOON_HEIGHT
-        for (blur in floatArrayOf(60f, 22f)) {
-            drawCircle(moonX, moonY, MOON_RADIUS, Paint().apply {
-                color = MOONLIGHT
-                maskFilter = glow(blur)
-            })
-        }
-        val r = MOON_RADIUS * 300 / 280 // the picture has a little space around it
-        drawBitmap(picture(R.drawable.moon), null, RectF(moonX - r, moonY - r, moonX + r, moonY + r), smooth)
+        drawBitmap(picture(look.sky), null, RectF(x - side / 2, horizon - side, x + side / 2, horizon), smooth)
+        if (look.moon != null) drawMoon(look.moon)
 
         // Darker towards the corners.
         drawPaint(Paint().apply {
@@ -85,30 +110,29 @@ class Scenery(
                 intArrayOf(0, 0, 0xB8000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
             )
         })
-        drawRect(0f, horizon, worldWidth, worldHeight, fade(horizon, floor, 0xFF1C0710.toInt(), 0xFF0E0409.toInt(), BACKGROUND))
+        drawRect(0f, horizon, worldWidth, worldHeight, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, horizon, 0f, floor, intArrayOf(look.ground.first, look.ground.second, BACKGROUND), null, Shader.TileMode.CLAMP)
+        })
     }
 
-    /**
-     * A picture, or [part] of one, with an eerie glow around its outline and [MARGIN] around that,
-     * once in each colour.
-     */
-    private fun withGlow(source: Bitmap, part: Rect?, w: Float, h: Float, colors: IntArray): List<Bitmap> {
-        val shape = bitmap(w, h) { drawBitmap(source, part, RectF(0f, 0f, w, h), smooth) }
-        // Soft light, then a hard edge.
-        val halos = listOf(10f, 3f).map { blur ->
-            val offset = IntArray(2)
-            shape.extractAlpha(Paint().apply { maskFilter = glow(blur) }, offset) to offset
+    private fun Canvas.drawMoon(moon: Int) {
+        // To the right, and on short phones lower down, so it is not behind the score.
+        val moonX = worldWidth * 0.71f
+        val moonY = if (worldWidth < worldHeight) max(horizon - MOON_HEIGHT, 195 + MOON_RADIUS) else horizon - MOON_HEIGHT
+        for (blur in floatArrayOf(60f, 22f)) {
+            drawCircle(moonX, moonY, MOON_RADIUS, Paint().apply {
+                color = look.moonlight
+                maskFilter = glow(blur)
+            })
         }
-        return colors.map { color ->
-            bitmap(w + 2 * MARGIN, h + 2 * MARGIN) {
-                scale(1 / this@Scenery.scale, 1 / this@Scenery.scale) // back to pixels
-                val margin = MARGIN * this@Scenery.scale
-                val paint = Paint().apply { this.color = color }
-                for ((halo, offset) in halos) {
-                    repeat(3) { drawBitmap(halo, margin + offset[0], margin + offset[1], paint) }
-                }
-                drawBitmap(shape, margin, margin, null)
-            }
+        val r = MOON_RADIUS * 300 / 280 // the picture has a little space around it
+        drawBitmap(picture(moon), null, RectF(moonX - r, moonY - r, moonX + r, moonY + r), smooth)
+        if (act == Act.RINGMASTER) {
+            save()
+            rotate(14f, moonX, moonY)
+            val brim = moonY - r * 0.66f
+            drawBitmap(picture(R.drawable.moon_hat), null, RectF(moonX - r * 0.86f, brim - r * 0.86f, moonX + r * 0.86f, brim + r * 0.12f), smooth)
+            restore()
         }
     }
 
@@ -141,7 +165,43 @@ class Scenery(
         /** Room for the glow around the goat and the blocks. */
         const val MARGIN = 26f
 
+        const val JACK_BOX_WIDTH = 48f
+        const val JACK_HEIGHT = 44f
+        const val TRAPEZE_WIDTH = 60f
+        const val TRAPEZE_HEIGHT = 130f
+
+        /** Where the bar is in the trapeze picture. */
+        const val TRAPEZE_BAR = 24f
+        const val HOOP_WIDTH = 80f
+        const val HOOP_HEIGHT = 200f
+        const val WEIGHT_SIZE = 52f
+        const val STRONGMAN_WIDTH = 160f
+        const val STRONGMAN_HEIGHT = STRONGMAN_WIDTH * 230 / 190
+        const val TICKET_WIDTH = 38f
+        const val TICKET_HEIGHT = TICKET_WIDTH * 28 / 44
+
         const val BACKGROUND = 0xFF050205.toInt()
-        const val MOONLIGHT = 0x78FF6A2C
+    }
+}
+
+/** The pictures that every act has in common. */
+class Cast(resources: Resources, scale: Float, costume: Costume) : Painter(resources, scale) {
+    val stage = picture(R.drawable.stage)
+    val curtain = picture(R.drawable.curtain)
+    val ticket = withGlow(R.drawable.ticket, Scenery.TICKET_WIDTH, Scenery.TICKET_HEIGHT, GOLD)
+
+    /** The goat's running steps, and then its jump. */
+    var goat = dress(costume)
+        private set
+
+    fun wear(costume: Costume) {
+        goat = dress(costume)
+    }
+
+    private fun dress(costume: Costume) = picture(costume.sheet).let { sheet ->
+        val w = sheet.width / (Scenery.GOAT_STEPS + 1)
+        List(Scenery.GOAT_STEPS + 1) {
+            withGlow(sheet, Rect(it * w, 0, (it + 1) * w, sheet.height), Scenery.GOAT_WIDTH, Scenery.GOAT_HEIGHT, intArrayOf(POISON)).single()
+        }
     }
 }

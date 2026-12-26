@@ -1,14 +1,13 @@
 package com.beardedgoat.sidescrollersprint
 
-import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
  * The rules of the game with no Android code in them, so they can be unit tested.
- * Ported from the web version with the same tuning numbers, except that upright phones show less
- * of the track ahead and so get a lower top speed.
  *
  * Distances are in "world units" (one CSS pixel in the web version). [floorY] is the ground.
  */
@@ -16,25 +15,58 @@ class GameEngine(private val random: Random = Random.Default) {
 
     enum class Phase { IDLE, RUNNING, PAUSED, GAME_OVER }
 
-    class Obstacle(var x: Float, val w: Float, val h: Float, val colorIndex: Int) {
+    /** Something to dodge. [x] is its left edge. What parts of it are solid is up to [distance]. */
+    class Obstacle(val kind: Kind, var x: Float, val w: Float, val fullHeight: Float, val colorIndex: Int) {
         var passed = false
+
+        /** How near the goat has come to it so far,, for [Kind.near]. */
+        var closest = Float.MAX_VALUE
+
+        /** How far a [Kind.JACK] is out of its box, from 0 to 1. */
+        var popped = 0f
+
+        /** Seconds since it appeared. */
+        var age = 0f
+
+        val h get() = if (kind == Kind.JACK) JACK_SHUT + (fullHeight - JACK_SHUT) * popped else fullHeight
+
+        /** Where a [Kind.TRAPEZE] has swung to, sideways. */
+        val swing get() = if (kind == Kind.TRAPEZE) SWING * sin(age * 3.2f + colorIndex) else 0f
+        val middle get() = x + w / 2
     }
+
+    /** Free admission. Collect them in mid air. */
+    class Ticket(var x: Float, val y: Float, val pace: Float)
 
     class Particle(var x: Float, var y: Float, val vx: Float, val vy: Float, val size: Float, val color: Int, val decay: Float) {
         var life = 1f
     }
 
     var onJump: () -> Unit = {}
+    var onTicket: () -> Unit = {}
+    var onNearMiss: () -> Unit = {}
+    var onAct: (Act) -> Unit = {}
     var onGameOver: (score: Int) -> Unit = {}
 
     var phase = Phase.IDLE
         private set
+    var act = Act.MIDWAY
+        private set
     var score = 0
         private set
-    var speed = START_SPEED
+
+    /** Tickets collected in this run. */
+    var tickets = 0
         private set
 
-    /** Top speed. Lower on narrow screens, so a block is always in sight for [MIN_SIGHT] seconds. */
+    /** How fast the track moves right now. */
+    val speed get() = pace * slowdown
+
+    /** How fast the run has become. The track is slower than this while weights roll along it. */
+    private var pace = START_SPEED
+    private var slowdown = 1f
+
+    /** Top speed. Lower on narrow screens, so an obstacle is always in sight for [MIN_SIGHT] seconds. */
     var maxSpeed = MAX_SPEED
         private set
 
@@ -56,11 +88,20 @@ class GameEngine(private val random: Random = Random.Default) {
         private set
 
     val obstacles = ArrayList<Obstacle>()
+    val ticketsInSight = ArrayList<Ticket>()
     val particles = ArrayList<Particle>()
 
     private var trailTimer = 0f
     private var spawnTimer = 0f
     private var nextSpawnTime = 0f
+
+    /** Is the finger down? Letting go early makes a jump a hop. */
+    private var holding = false
+    private var jumping = false
+    private var airTime = 0f
+
+    /** Seconds for which a tap just before landing still counts. */
+    private var earlyTap = 0f
 
     fun resize(width: Float, floorY: Float, playerX: Float) {
         this.width = width
@@ -70,23 +111,38 @@ class GameEngine(private val random: Random = Random.Default) {
         if (grounded) playerY = floorY - PLAYER_RADIUS
     }
 
-    fun start() {
-        score = 0
-        speed = START_SPEED
-        obstacles.clear()
-        particles.clear()
+    /** Starts a run. Tests start at a later [act]. */
+    fun start(act: Act = Act.MIDWAY) {
+        this.act = act
+        score = act.from
+        tickets = 0
+        pace = START_SPEED
+        slowdown = 1f
+        clear()
         playerY = floorY - DROP_HEIGHT
         velocityY = 0f
         grounded = false
+        jumping = false
+        holding = false
+        earlyTap = 0f
         trailTimer = 0f
         spawnTimer = 0f
         // Narrow screens hold the first block back, so it never arrives sooner than on wide ones.
         nextSpawnTime = max(0f, FIRST_BLOCK - (width - playerX) / START_SPEED)
         phase = Phase.RUNNING
+        onAct(act)
+    }
+
+    private fun clear() {
+        obstacles.clear()
+        ticketsInSight.clear()
+        particles.clear()
     }
 
     fun pause() {
-        if (phase == Phase.RUNNING) phase = Phase.PAUSED
+        if (phase != Phase.RUNNING) return
+        phase = Phase.PAUSED
+        holding = false
     }
 
     fun resume() {
@@ -96,14 +152,27 @@ class GameEngine(private val random: Random = Random.Default) {
     /** Leaves the run and goes back to the menu. */
     fun quit() {
         phase = Phase.IDLE
-        obstacles.clear()
-        particles.clear()
+        clear()
     }
 
+    /** Finger down. The goat jumps as high as it can until [release]. */
     fun jump() {
-        if (phase != Phase.RUNNING || !grounded) return
+        if (phase != Phase.RUNNING) return
+        holding = true
+        if (grounded) takeOff() else earlyTap = EARLY_TAP
+    }
+
+    /** Finger up: a jump that is still on its way up becomes a hop. */
+    fun release() {
+        holding = false
+    }
+
+    private fun takeOff() {
         velocityY = -JUMP_FORCE
         grounded = false
+        jumping = true
+        airTime = 0f
+        earlyTap = 0f
         burst(playerX, playerY + PLAYER_RADIUS, 8, POISON)
         onJump()
     }
@@ -122,9 +191,7 @@ class GameEngine(private val random: Random = Random.Default) {
     private fun run(dt: Float) {
         scroll = (scroll + speed * dt) % SCROLL_PERIOD
         updatePlayer(dt)
-        // Every screen takes the same time to reach its top speed.
-        val increase = SPEED_INCREASE * (maxSpeed - START_SPEED) / (MAX_SPEED - START_SPEED)
-        speed = min(maxSpeed, speed + increase * dt)
+        speedUp(dt)
         maybeSpawn(dt)
         if (updateObstacles(dt)) {
             phase = Phase.GAME_OVER
@@ -133,10 +200,24 @@ class GameEngine(private val random: Random = Random.Default) {
             onGameOver(score)
             return
         }
+        updateTickets(dt)
         updateParticles(dt)
     }
 
+    private fun speedUp(dt: Float) {
+        // Quickly at first, then slowly for a long time. Every screen takes as long as the others.
+        val range = maxSpeed - START_SPEED
+        val rate = SPEED_INCREASE * range / (MAX_SPEED - START_SPEED)
+        pace = min(maxSpeed, pace + dt * if (pace < START_SPEED + range * QUICK_PART) rate else rate * SLOW_RATE)
+        val target = if (act == Act.STRONGMAN) 1 / WEIGHT_PACE else 1f
+        slowdown += (target - slowdown).coerceIn(-dt / 2, dt / 2)
+    }
+
     private fun updatePlayer(dt: Float) {
+        // Letting go cuts the jump short, but never below a hop that clears a box.
+        airTime += dt
+        if (jumping && !holding && airTime >= SHORTEST_HOLD && velocityY < -HOP_FORCE) velocityY = -HOP_FORCE
+
         // Exact for constant gravity, so jumps are the same height at 60, 90 and 120 Hz.
         playerY += velocityY * dt + GRAVITY * dt * dt / 2
         velocityY += GRAVITY * dt
@@ -153,53 +234,152 @@ class GameEngine(private val random: Random = Random.Default) {
             velocityY = 0f
             if (!grounded) burst(playerX, playerY + PLAYER_RADIUS, 5, BONE)
             grounded = true
+            jumping = false
+            if (earlyTap > 0) takeOff()
         } else {
             grounded = false
         }
+        earlyTap = max(0f, earlyTap - dt)
     }
+
+    // ---- What comes next ----
 
     private fun maybeSpawn(dt: Float) {
         spawnTimer += dt
+        val next = act.next
+        if (next != null && score >= next.from) {
+            // Let the track empty, then change the scenery.
+            if (obstacles.isNotEmpty()) return
+            if (act == Act.STRONGMAN) tickets += STRONGMAN_PRIZE
+            act = next
+            ticketsInSight.clear()
+            spawnTimer = 0f
+            nextSpawnTime = CHANGE_TIME
+            onAct(next)
+            return
+        }
         if (spawnTimer < nextSpawnTime) return
         val last = obstacles.lastOrNull()
         if (last != null && width - (last.x + last.w) <= MIN_GAP) return
-        obstacles += Obstacle(
-            x = width,
-            w = 30 + random.nextFloat() * 20,
-            h = 40 + random.nextFloat() * 40,
-            colorIndex = random.nextInt(OBSTACLE_COLORS.size),
-        )
+        val extra = spawn(pickKind())
         spawnTimer = 0f
-        nextSpawnTime = SPAWN_MIN + random.nextFloat() * (SPAWN_MAX - SPAWN_MIN)
+        nextSpawnTime = extra + between(act.gaps.start, act.gaps.endInclusive) * finale()
     }
+
+    /** The last act never stops getting tighter, down to a limit that can still be done. */
+    private fun finale() = if (act.next != null) 1f else max(TIGHTEST, 1 - (score - act.from) / 100f * (1 - TIGHTEST))
+
+    private fun pickKind(): Kind {
+        // The first few points are boxes only, to find your feet.
+        if (score < WARM_UP) return Kind.BOX
+        // Every act opens with what is new in it.
+        if (score == act.from && obstacles.isEmpty()) return act.kinds.first()
+        return act.kinds[random.nextInt(act.kinds.size)]
+    }
+
+    private fun between(low: Float, high: Float) = low + random.nextFloat() * (high - low)
+
+    /** Puts a [kind] at the right edge. Returns the extra seconds to wait after a wide one. */
+    private fun spawn(kind: Kind): Float {
+        val color = random.nextInt(OBSTACLE_COLORS.size)
+        when (kind) {
+            Kind.TWINS -> {
+                val h = between(40f, 50f)
+                val apart = speed * TWIN_GAP
+                obstacles += Obstacle(Kind.BOX, width, 36f, h, color)
+                obstacles += Obstacle(Kind.BOX, width + 36 + apart, 36f, h, color)
+                if (random.nextFloat() < TICKET_CHANCE) for (i in -1..1) ticket(width + 36 + apart / 2 + i * 45, 105f - i * i * 14)
+                return (36 + apart) / speed
+            }
+            Kind.BOX -> {
+                // Small ones first: a slow box is under the goat for longer, so it is harder to clear.
+                val growth = (pace - START_SPEED) / (maxSpeed - START_SPEED)
+                obstacles += Obstacle(kind, width, between(30f, 32 + 12 * growth), between(40f, 42 + 10 * growth), color)
+            }
+            Kind.CLOWN -> obstacles += Obstacle(kind, width, between(34f, 46f), between(68f, 80f), color)
+            Kind.JACK -> obstacles += Obstacle(kind, width, 40f, 80f, color)
+            Kind.TRAPEZE -> obstacles += Obstacle(kind, width + SWING, 44f, 0f, color)
+            Kind.HOOP -> obstacles += Obstacle(kind, width, 26f, HOOP_BOTTOM, color)
+            Kind.WEIGHT -> obstacles += Obstacle(kind, width, 52f, 52f, color)
+        }
+        if (random.nextFloat() < TICKET_CHANCE) {
+            val rise = when (kind) {
+                Kind.TRAPEZE -> 0f // on the ground, under it
+                Kind.HOOP -> 58f // in the middle of the ring
+                Kind.BOX -> between(70f, 110f)
+                else -> 108f
+            }
+            ticket(obstacles.last().middle, rise, if (kind == Kind.WEIGHT) WEIGHT_PACE else 1f)
+        }
+        return 0f
+    }
+
+    /** A ticket that the goat reaches when it is [rise] above the ground. */
+    private fun ticket(x: Float, rise: Float, pace: Float = 1f) {
+        ticketsInSight += Ticket(x, floorY - PLAYER_RADIUS - rise, pace)
+    }
+
+    // ---- Moving and hitting ----
 
     /** Returns true if the player hit something. */
     private fun updateObstacles(dt: Float): Boolean {
         val iterator = obstacles.iterator()
         while (iterator.hasNext()) {
             val o = iterator.next()
-            o.x -= speed * dt
-            if (hits(o)) return true
-            if (!o.passed && o.x + o.w < playerX - PLAYER_RADIUS) {
+            o.age += dt
+            o.x -= speed * dt * if (o.kind == Kind.WEIGHT) WEIGHT_PACE else 1f
+            if (o.kind == Kind.JACK && (o.middle - playerX) / speed < JACK_WARNING) o.popped = min(1f, o.popped + dt / JACK_TIME)
+
+            o.closest = min(o.closest, distance(o) - HIT_RADIUS)
+            if (o.closest <= 0) return true
+            if (!o.passed && o.x + o.w + o.swing < playerX - PLAYER_RADIUS) {
                 o.passed = true
                 score++
                 burst(playerX, playerY - 40, 5, GOLD)
+                if (o.closest < o.kind.near) {
+                    score++
+                    burst(playerX, playerY, 12, POISON, force = 3f)
+                    onNearMiss()
+                }
             }
-            if (o.x + o.w < 0) iterator.remove()
+            if (o.x + o.w + o.swing < 0) iterator.remove()
         }
         return false
     }
 
-    /** Circle against rectangle, with the circle shrunk a little so near misses are forgiven. */
-    private fun hits(o: Obstacle): Boolean {
-        val r = PLAYER_RADIUS - HIT_PADDING
-        val distX = abs(playerX - o.x - o.w / 2)
-        val distY = abs(playerY - (floorY - o.h) - o.h / 2)
-        if (distX > o.w / 2 + r || distY > o.h / 2 + r) return false
-        if (distX <= o.w / 2 || distY <= o.h / 2) return true
-        val dx = distX - o.w / 2
-        val dy = distY - o.h / 2
-        return dx * dx + dy * dy <= r * r
+    /**
+     * From the middle of the goat to the nearest solid part of [o]. The goat is a circle of
+     * [HIT_RADIUS], a little smaller than it looks, so near misses are forgiven.
+     */
+    private fun distance(o: Obstacle): Float = when (o.kind) {
+        Kind.WEIGHT -> max(0f, hypot(o.middle - playerX, floorY - o.h / 2 - playerY) - o.h / 2)
+        Kind.TRAPEZE -> toBlock(o.x + o.swing, o.w, -1000f, floorY - TRAPEZE_BOTTOM)
+        Kind.HOOP -> min(
+            toBlock(o.x, o.w, floorY - HOOP_BOTTOM, floorY),
+            toBlock(o.x, o.w, -1000f, floorY - HOOP_TOP),
+        )
+        else -> toBlock(o.x, o.w, floorY - o.h, floorY)
+    }
+
+    private fun toBlock(x: Float, w: Float, top: Float, bottom: Float) = hypot(
+        max(0f, max(x - playerX, playerX - x - w)),
+        max(0f, max(top - playerY, playerY - bottom)),
+    )
+
+    private fun updateTickets(dt: Float) {
+        val iterator = ticketsInSight.iterator()
+        while (iterator.hasNext()) {
+            val t = iterator.next()
+            t.x -= speed * dt * t.pace
+            if (hypot(t.x - playerX, t.y - playerY) < TICKET_REACH) {
+                iterator.remove()
+                tickets++
+                burst(t.x, t.y, 8, GOLD, force = 2f)
+                onTicket()
+            } else if (t.x < -30) {
+                iterator.remove()
+            }
+        }
     }
 
     private fun updateParticles(dt: Float) {
@@ -230,20 +410,59 @@ class GameEngine(private val random: Random = Random.Default) {
 
     companion object {
         const val GRAVITY = 1500f
+
+        /** A full jump is 120 high and takes 0.8 seconds. */
         const val JUMP_FORCE = 600f
+
+        /** What is left of it after letting go: a quick tap gives a hop about 80 to 90 high. */
+        const val HOP_FORCE = 300f
+        const val SHORTEST_HOLD = 0.09f
+        const val EARLY_TAP = 0.12f
+
         const val START_SPEED = 350f
         const val MAX_SPEED = 1000f
         const val SPEED_INCREASE = 15f
+
+        /** After this part of the way to the top speed, it speeds up at only [SLOW_RATE] of the rate. */
+        const val QUICK_PART = 0.7f
+        const val SLOW_RATE = 0.2f
         const val MIN_SIGHT = 0.72f
         const val MENU_SPEED = 120f
+
         const val FIRST_BLOCK = 2.05f
-        const val SPAWN_MIN = 1.0f
-        const val SPAWN_MAX = 2.2f
         const val MIN_GAP = 250f
 
+        /** Only boxes up to this score. */
+        const val WARM_UP = 3
+
+        /** Time to change the scenery between two acts, before the next obstacle appears. */
+        const val CHANGE_TIME = 2.1f
+
+        /** How much closer together everything gets in the end. */
+        const val TIGHTEST = 0.8f
+
+        /** Twins are this many seconds apart. */
+        const val TWIN_GAP = 0.2f
+
+        const val JACK_SHUT = 46f
+        const val JACK_WARNING = 0.6f
+        const val JACK_TIME = 0.12f
+        const val SWING = 20f
+        const val TRAPEZE_BOTTOM = 104f
+        const val HOOP_BOTTOM = 32f
+        const val HOOP_TOP = 162f
+
+        /** Weights roll at this many times the speed of the track. */
+        const val WEIGHT_PACE = 1.25f
+
+        /** Tickets for getting past the strongman. */
+        const val STRONGMAN_PRIZE = 10
+        const val TICKET_CHANCE = 0.45f
+        const val TICKET_REACH = 46f
+
         const val PLAYER_RADIUS = 35f
+        const val HIT_RADIUS = 25f
         const val DROP_HEIGHT = 200f
-        const val HIT_PADDING = 10f
 
         const val MAX_STEP = 0.05f
         const val SCROLL_PERIOD = 28800f

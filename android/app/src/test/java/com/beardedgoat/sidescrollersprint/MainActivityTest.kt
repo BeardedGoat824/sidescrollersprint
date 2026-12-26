@@ -1,19 +1,11 @@
 package com.beardedgoat.sidescrollersprint
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.os.Looper
-import android.os.SystemClock
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.net.toUri
 import androidx.core.view.isVisible
-import androidx.media3.common.Player
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -22,68 +14,19 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowChoreographer
-import java.io.File
-import java.time.Duration
 
 /** Plays the real app on a simulated phone. Saves pictures to app/build/screenshots. */
+
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp-port-xhdpi")
-class MainActivityTest {
-
-    private lateinit var activity: MainActivity
-    private val controller by lazy { Robolectric.buildActivity(MainActivity::class.java) }
-    private val game get() = activity.findViewById<GameView>(R.id.game)
-    private val engine get() = game.engine
-
-    @Before fun launch() {
-        // Refresh the simulated screen at 60 Hz, in step with the test's own clock.
-        ShadowChoreographer.setPaused(true)
-        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-        // Nothing listens here, so the tests never touch the real leaderboard.
-        MainActivity.leaderboard = Leaderboard("http://127.0.0.1:9")
-        // Pretend songs: a simulated phone can't play them, but the app still picks and starts them.
-        MainActivity.songs = { listOf("menu-a", "run-a", "run-b", "run-c", "crash-a", "record-a", "pause-a", "about-a").map { "file:///none/$it.mp3".toUri() } }
-        RuntimeEnvironment.getApplication().getSharedPreferences("game", Context.MODE_PRIVATE).edit().clear().commit()
-        activity = controller.setup().get()
-        passTime(32)
-    }
-
-    private fun view(id: Int): View = activity.findViewById(id)
-
-    /** Moves time along one screen refresh at a time; a single long jump would draw only one frame. */
-    private fun passTime(ms: Long) = repeat((ms / 16).toInt()) {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-    }
-
-    private fun tap() {
-        val now = SystemClock.uptimeMillis()
-        game.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 400f, 900f, 0))
-        game.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_UP, 400f, 900f, 0))
-    }
-    private fun screenshot(name: String) {
-        passTime(32) // let the latest changes be laid out
-        val root = view(R.id.root)
-        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bitmap))
-        File("build/screenshots").apply { mkdirs() }.resolve("$name.png").outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
-    }
-    private fun startAs(name: String) {
-        activity.findViewById<EditText>(R.id.name).setText(name)
-        view(R.id.start).performClick()
-    }
+class MainActivityTest : AppTest() {
 
     @Test fun `play, jump, crash and restart`() {
         screenshot("menu")
@@ -152,18 +95,6 @@ class MainActivityTest {
         assertEquals(again.getString(R.string.sound_off), again.findViewById<View>(R.id.sound).contentDescription)
     }
 
-    private val Player.song get() = currentMediaItem?.localConfiguration?.uri?.lastPathSegment?.removeSuffix(".mp3")
-    private val Player.repeats get() = repeatMode == Player.REPEAT_MODE_ONE
-
-    /** The song that should be coming out of the speaker, or null for silence. */
-    private val playing: String?
-        get() = listOf(activity.music.main, activity.music.interlude).filter { it.playWhenReady }
-            .also { assertTrue("never two songs at once", it.size < 2) }.singleOrNull()?.song
-
-    private fun crash() {
-        while (engine.phase == Phase.RUNNING) passTime(16)
-    }
-
     @Test fun `each screen has its own song`() {
         val main = activity.music.main
         assertEquals("menu-a", playing)
@@ -187,7 +118,7 @@ class MainActivityTest {
             view(R.id.retry).performClick()
             runs += playing
         }
-        assertEquals("every song gets a turn", setOf("run-a", "run-b", "run-c"), runs.take(3).toSet())
+        assertEquals("every song gets a turn", setOf("act1-a", "act1-b", "act1-c"), runs.take(3).toSet())
         assertEquals("then they start over", runs[0], runs[3])
 
         activity.onBackPressedDispatcher.onBackPressed()
@@ -273,21 +204,19 @@ class MainActivityTest {
         activity.onKeyDown(KeyEvent.KEYCODE_SPACE, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SPACE))
         passTime(50)
         assertFalse(engine.grounded)
+        activity.onKeyUp(KeyEvent.KEYCODE_SPACE, KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SPACE))
         activity.onKeyDown(KeyEvent.KEYCODE_P, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_P))
         assertEquals(Phase.PAUSED, engine.phase)
     }
 
     @Test fun `high score and name are remembered`() {
         startAs("goat")
-        // A simple bot: jump just before each block, stop after five points.
-        while (engine.phase == Phase.RUNNING) {
-            val next = engine.obstacles.firstOrNull { it.x + it.w > engine.playerX - 25 }
-            if (engine.score < 5 && next != null && (next.x + next.w / 2 - engine.playerX) / engine.speed < 0.4f) tap()
-            passTime(16)
-        }
-        assertEquals(5, engine.score)
+        play { engine.score >= 5 }
+        val score = engine.score
+        crash()
+        assertEquals(score, engine.score)
         assertTrue(view(R.id.new_record).isVisible)
-        assertEquals("a new high score has its own song", "record-a", playing)
+        assertEquals("a new high score has its own song", "act6_record-a", playing)
         assertFalse(activity.music.main.repeats)
         screenshot("crash")
         passTime(600)
@@ -295,7 +224,7 @@ class MainActivityTest {
 
         val again = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         assertEquals("GOAT", again.findViewById<EditText>(R.id.name).text.toString())
-        assertEquals("BEST: 5", again.findViewById<TextView>(R.id.top_score).text.toString())
+        assertEquals("BEST: $score", again.findViewById<TextView>(R.id.top_score).text.toString())
     }
 
     @Test fun `about screen`() {
@@ -308,6 +237,10 @@ class MainActivityTest {
     @Test @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
     fun `fits a small phone`() {
         screenshot("menu_small")
+        view(R.id.wardrobe_open).performClick()
+        screenshot("costumes_small")
+        assertTrue("the close button is on screen", view(R.id.wardrobe_close).let { it.height > 60 && IntArray(2).also(it::getLocationOnScreen)[1] + it.height < 1280 })
+        view(R.id.wardrobe_close).performClick()
         startAs("goat")
         passTime(1500)
         screenshot("playing_small")
@@ -318,15 +251,19 @@ class MainActivityTest {
         assertTrue(headline.layout.getLineWidth(0) <= headline.width)
     }
 
+    private var owner = "me"
+
     @Test fun `leaderboard fills in when online`() {
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse().setBody(
-                """{"A":{"name":"BILLY GOAT","score":41},"B":{"name":"NANNY","score":57},"C":{"name":"KID","score":12},
+                if ("token" in request.path!!) """{"user_id":"me","id_token":"pass","refresh_token":"key","expires_in":"3600"}"""
+                else if ("/GOAT" in request.path!!) """{"name":"GOAT","score":9,"uid":"$owner"}"""
+                else """{"A":{"name":"BILLY GOAT","score":41},"B":{"name":"NANNY","score":57},"C":{"name":"KID","score":12},
                     "GOAT":{"name":"GOAT","score":9},"E":{"name":"WWWWWWWWWWWW","score":3}}""",
             )
         }
-        MainActivity.leaderboard = Leaderboard("http://127.0.0.1:${server.port}")
+        useLeaderboard("http://127.0.0.1:${server.port}")
         activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val rows = view(R.id.menu).findViewById<LinearLayout>(R.id.leaderboard_rows)
         repeat(100) {
@@ -340,12 +277,20 @@ class MainActivityTest {
 
         startAs("goat")
         while (engine.phase == Phase.RUNNING) passTime(16)
-        repeat(100) {
-            if (!ownRow().isActivated) Thread.sleep(20)
-            passTime(16)
-        }
-        assertTrue("own row is highlighted", ownRow().isActivated)
+        await("own row to be highlighted") { ownRow().isActivated }
+        assertFalse(view(R.id.name_taken).isVisible)
         screenshot("game_over_online")
+
+        // The same again, but now the name is somebody else's.
+        owner = "somebody else"
+        passTime(600)
+        view(R.id.retry).performClick()
+        play { engine.score >= 1 }
+        crash()
+        await("the message about the name") { view(R.id.name_taken).isVisible }
+        assertFalse("somebody else's row", ownRow().isActivated)
+        passTime(600)
+        screenshot("name_taken")
         server.shutdown()
     }
 

@@ -5,22 +5,41 @@ The original jump-over-the-blocks game (the December 3, 2025 version of `index.h
 and leaderboard are all native code. Works on Android 8.0 and newer.
 
 It is played with the phone upright. An upright screen shows less of the track ahead than the web
-game did, so the top speed is lower there: you always get at least 0.72 seconds to see a block
+game did, so the top speed is lower there: you always get at least 0.72 seconds to see something
 coming, the same as on the web.
+
+## The show
+
+A tap is a hop, holding on is a full jump. The game has six acts. Each has its own scenery, song
+and things to dodge, and starts at a certain score:
+
+| Act | From | New |
+| --- | --- | --- |
+| I: The Midway | 0 | Boxes to hop over, clowns that need a full jump |
+| II: Hall of Mirrors | 25 | Two boxes at once |
+| III: Ghost Train | 50 | Boxes with a clown that pops up late |
+| IV: The Strongman | 75 | Nothing but his weights, which roll in fast. 10 tickets for getting past him |
+| V: Under the Big Top | 90 | Acrobats to run under, burning rings to jump through |
+| VI: The Ringmaster | 125 | Everything, closer and closer together, until you crash |
+
+Getting past something is a point, and a very close call is one more. Golden tickets buy costumes.
 
 ## Where things are
 
 | File | What it does |
 | --- | --- |
-| `GameEngine.kt` | The rules: gravity, jumping, blocks, crashes, score. Same numbers as the web game, apart from the top speed. |
+| `GameEngine.kt` | The rules: gravity, jumping, obstacles, tickets, crashes, score. |
+| `Act.kt` | The acts: when they start and what is in them. |
+| `Look.kt` | How each act looks, and the costumes with their prices. |
 | `GameView.kt` | Draws everything and runs the game once per screen refresh. |
-| `Scenery.kt` | Loads the art and adds the glow around the goat and the boxes. |
-| `Leaderboard.kt` | Global top 5, in the same Firebase database the web game used. |
-| `Music.kt` | Plays the soundtrack: one song per screen, and a different one each run. |
-| `MainActivity.kt` | Menu, pause, countdown, crash and how-to-play screens. |
+| `Scenery.kt` | Loads the art of an act and adds the glow. |
+| `Music.kt` | Plays the soundtrack: one song per screen and per act. |
+| `MainActivity.kt` | Menu, costumes, pause, countdown, crash and how-to-play screens. |
+| `ShareCard.kt` | The picture that the SHARE button sends. |
+| `Leaderboard.kt`, `Account.kt` | Global top 5, and the anonymous ID that owns a stage name on it. |
 
 They are in `app/src/main/java/com/beardedgoat/sidescrollersprint/`. To change the difficulty,
-edit the numbers at the bottom of `GameEngine.kt`.
+edit the numbers at the bottom of `GameEngine.kt` and those in `Act.kt`.
 
 ## Building
 
@@ -45,6 +64,25 @@ Actions):
 
 For every update you hand out, raise `versionCode` in `app/build.gradle.kts`.
 
+## The leaderboard
+
+It is a Firebase database. `firebase/database.rules.json` has its safety rules: anyone may read the
+scores, but a name belongs to the first phone that saves a score under it, and nobody can lower or
+delete scores or save impossible ones. To put them to work, in the
+[Firebase console](https://console.firebase.google.com):
+
+1. **Authentication**: press **Get started**, then turn on **Anonymous** under **Sign-in method**. Players never see a sign-in screen.
+2. **Realtime Database > Rules**: paste the file's contents and press **Publish**.
+
+Do it in that order. The rules refuse apps older than 3.0, which don't have an ID yet.
+
+To test the rules after a change, on a practice copy of Firebase (needs Node and Java):
+
+    cd firebase
+    npx firebase-tools@14 emulators:exec --project demo-goat --only auth,database "node test-rules.js"
+
+The score itself still comes from the phone, so the rules can't tell a cheater's 200 from a real one.
+
 ## The music
 
 The songs are private and this project is public, so they aren't here and Git ignores their folder.
@@ -54,20 +92,24 @@ To build the app with music, put MP3s in `app/src/main/assets/music/`. The start
 says where the song plays:
 
 - `menu-….mp3`: the menu, over and over.
-- `run-….mp3`: the runs, a different one each time. Add as many as you like.
+- `act1-….mp3` to `act6-….mp3`: that act. With several for one act, each run plays a different one.
+  An act without a song lets the one before carry on.
 - `crash-….mp3`: the crash screen, once.
 - `record-….mp3`: the crash screen after a new high score, once.
 - `pause-….mp3`: the pause screen. The run's song waits and then carries on.
 - `about-….mp3`: How to Play.
 
+One song can have two places: `act6_record-….mp3` plays in the last act and after a high score.
+
 Songs that repeat need one more step, or there is a tiny hiccup at every repeat. Cut the song so
 that its end leads into its start, then run this (it needs `ffmpeg`):
 
-    python3 tools/make-loop.py my-loop.wav app/src/main/assets/music/run-my-song.mp3
+    python3 tools/make-loop.py my-loop.wav app/src/main/assets/music/act1-my-song.mp3
 
 ## The art
 
-`art/carnival.js` draws every picture: the goat, the clowns, the moon, the fairground and the sign.
+`art/carnival.js` draws every picture: the goat and its costumes, the obstacles, and the sky and the
+fairground of every act.
 To change how something looks, edit that file, run it, and save the pictures as `.webp` in
 `app/src/main/res/drawable-nodpi/`. The older neon pictures, made with Google Flow, are in
 `art/flow/` at the top of the project.
