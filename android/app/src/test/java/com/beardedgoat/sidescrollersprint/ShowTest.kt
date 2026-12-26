@@ -2,7 +2,6 @@ package com.beardedgoat.sidescrollersprint
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.MotionEvent
@@ -21,9 +20,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
-/** Plays the real app on a simulated phone. Saves pictures to app/build/screenshots. */
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -154,8 +151,7 @@ class ShowTest : AppTest() {
         val sent = activity.contentResolver.openInputStream(picture)!!.use { BitmapFactory.decodeStream(it) }
         assertEquals(1080, sent.width)
         for ((act, costume) in Act.entries.zip(Costume.entries)) {
-            val card = ShareCard(act.from + 7, act, costume, "BILLY GOAT").paint(activity)
-            File("build/screenshots/share_${act.ordinal + 1}.png").outputStream().use { card.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            save(ShareCard(act.from + 7, act, costume, "BILLY GOAT").paint(activity), "share_${act.ordinal + 1}")
         }
     }
 

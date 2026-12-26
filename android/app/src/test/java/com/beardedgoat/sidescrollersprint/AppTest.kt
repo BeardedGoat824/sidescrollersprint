@@ -21,9 +21,8 @@ import org.robolectric.shadows.ShadowChoreographer
 import java.io.File
 import java.time.Duration
 
-/** Plays the real app on a simulated phone. Saves pictures to app/build/screenshots. */
 
-/** Starts the app on a simulated phone, and helps to play it. */
+/** Starts the real app on a simulated phone, and helps to play it. Saves pictures to app/build/screenshots. */
 abstract class AppTest {
 
     protected lateinit var activity: MainActivity
@@ -93,8 +92,12 @@ abstract class AppTest {
         val root = view(R.id.root)
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
+        save(bitmap, name)
+    }
+
+    protected fun save(picture: Bitmap, name: String) {
         File("build/screenshots").apply { mkdirs() }.resolve("$name.png").outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            picture.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
 
