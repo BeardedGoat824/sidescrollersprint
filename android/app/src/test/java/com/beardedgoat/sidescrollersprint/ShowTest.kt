@@ -1,0 +1,177 @@
+package com.beardedgoat.sidescrollersprint
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.view.MotionEvent
+import android.view.View
+import android.widget.TextView
+import androidx.core.view.isVisible
+import com.beardedgoat.sidescrollersprint.GameEngine.Phase
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-port-xhdpi")
+/** The acts, tickets, costumes and sharing. Apart from the other tests so that both can run at once. */
+class ShowTest : AppTest() {
+
+    @Test fun `every act has its own scenery and song`() {
+        startAs("goat")
+        for (act in Act.entries) {
+            game.startRun(act)
+            passTime(400)
+            screenshot("act${act.ordinal + 1}_title")
+            var shots = 0
+            // A picture whenever something new is near the goat.
+            val seen = mutableSetOf<Kind>()
+            play {
+                val near = engine.obstacles.find { !it.passed && it.middle - engine.playerX in 0f..60f }
+                if (near != null && (near.kind != Kind.JACK || near.popped == 1f) && seen.add(near.kind)) screenshot("act${act.ordinal + 1}_${near.kind.name.lowercase()}").also { shots++ }
+                engine.score >= act.from + 12
+            }
+            assertEquals("still going in $act", Phase.RUNNING, engine.phase)
+            assertTrue("$act has $shots pictures", shots > 0)
+        }
+    }
+
+    @Test fun `the curtain falls between two acts and the song changes behind it`() {
+        startAs("goat")
+        val songs = mutableListOf(playing!!)
+        val changed = mutableListOf<Act>()
+        val listener = game.onAct
+        game.onAct = {
+            changed += it
+            listener(it)
+        }
+        for (act in listOf(Act.MIRRORS, Act.STRONGMAN, Act.BIG_TOP)) {
+            game.startRun(act)
+            changed.clear()
+            play { changed.isNotEmpty() }
+            assertEquals(listOf(act.next), changed)
+            if (act == Act.STRONGMAN) assertTrue("a prize for the strongman", engine.tickets >= GameEngine.STRONGMAN_PRIZE)
+            play { engine.obstacles.isNotEmpty() }
+            songs += playing!!
+            if (act == Act.STRONGMAN) screenshot("curtain_open")
+        }
+        assertEquals("no song for the big top here, so the strongman's carries on", listOf("act3-a", "act4-a", "act6_record-a"), songs.drop(1))
+    }
+
+    @Test fun `pausing while a song fades out stays paused`() {
+        startAs("goat")
+        activity.music.playAct(Act.MIRRORS)
+        passTime(100)
+        activity.onBackPressedDispatcher.onBackPressed()
+        passTime(1000)
+        assertEquals("pause-a", playing)
+        assertEquals("act2-a", activity.music.main.song)
+        assertEquals(1f, activity.music.main.volume)
+    }
+
+    private fun give(tickets: Int) {
+        RuntimeEnvironment.getApplication().getSharedPreferences("game", Context.MODE_PRIVATE).edit().putInt("tickets", tickets).commit()
+        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        passTime(32)
+    }
+
+    private fun text(id: Int) = (view(id) as TextView).text.toString()
+    private fun costumeButton(costume: Costume) = view(R.id.costumes).findViewWithTag<View>(costume).findViewById<TextView>(R.id.costume_button)
+
+    @Test fun `costumes cost tickets, once`() {
+        give(100)
+        assertEquals("100 TICKETS", text(R.id.menu_tickets))
+        view(R.id.wardrobe_open).performClick()
+        assertEquals("WEARING", costumeButton(Costume.RINGLEADER).text)
+        assertEquals("BUY", costumeButton(Costume.JESTER).text)
+        assertEquals("200 MORE", costumeButton(Costume.KING).text)
+        assertFalse(costumeButton(Costume.KING).isEnabled)
+        screenshot("costumes")
+        costumeButton(Costume.JESTER).performClick()
+        assertEquals("60 TICKETS", text(R.id.wardrobe_tickets))
+        assertEquals("WEARING", costumeButton(Costume.JESTER).text)
+        costumeButton(Costume.RINGLEADER).performClick()
+        assertEquals("WEAR", costumeButton(Costume.JESTER).text)
+        costumeButton(Costume.JESTER).performClick()
+        assertEquals("already paid for", "60 TICKETS", text(R.id.wardrobe_tickets))
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertFalse(view(R.id.wardrobe).isVisible)
+        assertFalse(activity.isFinishing)
+        screenshot("menu_jester")
+
+        startAs("goat")
+        passTime(1500)
+        screenshot("playing_jester")
+        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertEquals("remembered", Costume.JESTER, game.costume)
+        assertEquals("60 TICKETS", text(R.id.menu_tickets))
+    }
+
+    @Test fun `tickets are kept after a crash, after quitting and after leaving the app`() {
+        fun saved() = RuntimeEnvironment.getApplication().getSharedPreferences("game", Context.MODE_PRIVATE).getInt("tickets", 0)
+        startAs("goat")
+        play { engine.tickets >= 2 }
+        val first = engine.tickets
+        controller.pause()
+        assertEquals("before Android can close the app", first, saved())
+        controller.resume()
+        view(R.id.pause_menu).performClick()
+        assertEquals("not twice", first, saved())
+        assertEquals(activity.resources.getQuantityString(R.plurals.tickets, first, first), text(R.id.menu_tickets))
+
+        startAs("goat")
+        play { engine.tickets >= 1 }
+        crash()
+        assertEquals(first + engine.tickets, saved())
+    }
+
+    @Test fun `sharing sends a picture of the score`() {
+        startAs("goat")
+        play { engine.score >= 4 }
+        crash()
+        view(R.id.share).performClick()
+        var chooser: Intent? = null
+        await("the share screen") { shadowOf(activity).nextStartedActivity.also { chooser = it } != null }
+        val send = chooser!!.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+        assertEquals("image/png", send.type)
+        assertTrue(send.getStringExtra(Intent.EXTRA_TEXT)!!.contains("I scored ${engine.score} "))
+        val picture = send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)!!
+        assertEquals("com.beardedgoat.sidescrollersprint.share", picture.authority)
+        val sent = activity.contentResolver.openInputStream(picture)!!.use { BitmapFactory.decodeStream(it) }
+        assertEquals(1080, sent.width)
+        for ((act, costume) in Act.entries.zip(Costume.entries)) {
+            save(ShareCard(act.from + 7, act, costume, "BILLY GOAT").paint(activity), "share_${act.ordinal + 1}")
+        }
+    }
+
+    @Test fun `holding the screen jumps higher than tapping it`() {
+        fun height(play: () -> Unit): Float {
+            game.startRun()
+            passTime(1000)
+            val ground = engine.playerY
+            var top = ground
+            play()
+            repeat(35) {
+                passTime(16)
+                top = minOf(top, engine.playerY)
+            }
+            touch(MotionEvent.ACTION_UP)
+            return ground - top
+        }
+        startAs("goat")
+        val hop = height { tap() }
+        val jump = height { touch(MotionEvent.ACTION_DOWN) }
+        assertTrue("hop $hop, jump $jump", hop in 65f..90f && jump > 115f)
+    }
+}

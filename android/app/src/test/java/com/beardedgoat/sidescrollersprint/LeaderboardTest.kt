@@ -27,7 +27,22 @@ class LeaderboardTest {
         }
         start()
     }
-    private val leaderboard = Leaderboard("http://127.0.0.1:${server.port}")
+    private val address = "http://127.0.0.1:${server.port}"
+    private var savedKey: String? = null
+    private fun account() = Account({ savedKey }, { savedKey = it }, "$address/signUp", "$address/token")
+    private val leaderboard = Leaderboard(account(), address)
+
+    /** Signs everybody up as "me", and answers questions about scores with [entry]. */
+    private fun online(entry: String) {
+        answer = { method, uri ->
+            when {
+                "signUp" in uri -> 200 to """{"localId":"me","idToken":"pass","refreshToken":"key1","expiresIn":"3600"}"""
+                "token" in uri -> 200 to """{"user_id":"me","id_token":"pass2","refresh_token":"key2","expires_in":"3600"}"""
+                else -> 200 to if (method == "GET") entry else "{}"
+            }
+        }
+    }
+    private val writes get() = requests.filter { it.startsWith("PUT") }
 
     @After fun stop() = server.shutdown()
 
@@ -50,17 +65,61 @@ class LeaderboardTest {
     }
 
     @Test fun `saves only better scores`() {
-        answer = { method, _ -> 200 to if (method == "GET") "10" else "{}" }
+        online("""{"name":"BILLY GOAT","score":10,"uid":"me"}""")
         leaderboard.submit("BILLY GOAT", 10)
-        assertEquals(listOf("GET /scores/BILLY%20GOAT/score.json"), requests)
+        assertEquals(emptyList<String>(), writes)
 
-        requests.clear()
-        leaderboard.submit("BILLY GOAT", 11, now = 42)
-        assertTrue(requests[1].startsWith("PUT /scores/BILLY%20GOAT.json "))
-        val sent = JSONObject(requests[1].substringAfter(".json "))
+        leaderboard.submit("BILLY GOAT", 11)
+        assertTrue(writes.single().startsWith("PUT /carnival/BILLY%20GOAT.json?auth=pass "))
+        val sent = JSONObject(writes.single().substringAfter("auth=pass "))
         assertEquals("BILLY GOAT", sent.getString("name"))
         assertEquals(11, sent.getInt("score"))
-        assertEquals(42, sent.getLong("timestamp"))
+        assertEquals("me", sent.getString("uid"))
+        assertEquals("""{".sv":"timestamp"}""", sent.getJSONObject("timestamp").toString())
+        assertEquals(10, leaderboard.best("BILLY GOAT"))
+    }
+
+    @Test fun `leaves other people's names alone`() {
+        online("""{"name":"GOAT","score":10,"uid":"somebody else"}""")
+        assertThrows(Leaderboard.NameTaken::class.java) { leaderboard.submit("GOAT", 99) }
+        assertEquals(emptyList<String>(), writes)
+        assertNull("their score is not mine", leaderboard.best("GOAT"))
+    }
+
+    @Test fun `a name from before names had owners can be claimed`() {
+        online("""{"name":"GOAT","score":10,"timestamp":1}""")
+        assertEquals(10, leaderboard.best("GOAT"))
+        leaderboard.submit("GOAT", 12)
+        assertEquals(1, writes.size)
+    }
+
+    @Test fun `signs up once, and stays the same person`() {
+        online("null")
+        leaderboard.submit("GOAT", 1)
+        leaderboard.submit("GOAT", 2)
+        assertEquals(1, requests.count { "signUp" in it })
+        assertEquals("key1", savedKey)
+        Leaderboard(account(), address).submit("GOAT", 3) // the next time the app runs
+        assertEquals(1, requests.count { "signUp" in it })
+        assertTrue(requests.any { it.startsWith("POST /token") && "refresh_token=key1" in it })
+        assertEquals("key2", savedKey)
+        assertTrue("auth=pass2" in writes.last())
+    }
+
+    @Test fun `asks for a new pass when the old one runs out`() {
+        online("null")
+        val account = account()
+        val start = 1_000_000L
+        assertEquals("pass", account.pass(start)!!.token)
+        assertEquals("pass", account.pass(start + 50 * 60_000)!!.token)
+        assertEquals("pass2", account.pass(start + 56 * 60_000)!!.token)
+    }
+
+    @Test fun `still saves scores while anonymous sign-in is off`() {
+        answer = { method, uri -> if ("signUp" in uri) 400 to """{"error":{"message":"ADMIN_ONLY_OPERATION"}}""" else 200 to if (method == "GET") "null" else "{}" }
+        leaderboard.submit("GOAT", 7)
+        assertTrue(writes.single().startsWith("PUT /carnival/GOAT.json {"))
+        assertTrue("uid" !in writes.single())
     }
 
     @Test fun `never writes to the whole list`() {

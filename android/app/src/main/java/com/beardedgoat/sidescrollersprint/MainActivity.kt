@@ -1,6 +1,8 @@
 package com.beardedgoat.sidescrollersprint
 
+import android.content.ClipData
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.net.Uri
@@ -13,6 +15,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -33,11 +36,13 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: SharedPreferences
     internal lateinit var music: Music
+    private lateinit var leaderboard: Leaderboard
     private val network = Executors.newSingleThreadExecutor()
 
     private lateinit var game: GameView
     private lateinit var menu: View
     private lateinit var about: View
+    private lateinit var wardrobe: View
     private lateinit var pausePanel: View
     private lateinit var gameOverPanel: View
     private lateinit var pauseButton: View
@@ -46,8 +51,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var nameInput: EditText
     private lateinit var status: TextView
 
+    /** Tickets of this run that are already in the purse. */
+    private var banked = 0
+    private var purse = 0
+        set(value) {
+            field = value
+            prefs.edit { putInt(KEY_TICKETS, value) }
+        }
     private var gameOverAt = 0L
     private var countdownLeft = 0
+
+    /** Somebody else has the player's stage name on the leaderboard. */
+    private var nameTaken = false
     private val countDown = Runnable { showCountdown(countdownLeft - 1) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,10 +71,12 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         prefs = getSharedPreferences("game", MODE_PRIVATE)
         music = Music(this, songs(this))
+        leaderboard = leaderboards(prefs)
 
         game = findViewById(R.id.game)
         menu = findViewById(R.id.menu)
         about = findViewById(R.id.about)
+        wardrobe = findViewById(R.id.wardrobe)
         pausePanel = findViewById(R.id.pause_panel)
         gameOverPanel = findViewById(R.id.game_over_panel)
         pauseButton = findViewById(R.id.pause)
@@ -72,8 +89,17 @@ class MainActivity : ComponentActivity() {
         nameInput.setText(game.playerName)
         setHighScore(prefs.getInt(KEY_HIGH_SCORE, 0))
         setMuted(prefs.getBoolean(KEY_MUTED, false))
+        purse = prefs.getInt(KEY_TICKETS, 0)
+        wear(Costume.named(prefs.getString(KEY_COSTUME, null)))
 
         game.engine.onJump = { game.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+        game.engine.onTicket = { game.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        game.onNearMiss = {
+            game.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY,
+            )
+        }
+        game.onAct = music::playAct
         game.engine.onGameOver = ::onGameOver
 
         findViewById<View>(R.id.start).setOnClickListener { play() }
@@ -82,6 +108,9 @@ class MainActivity : ComponentActivity() {
         }
         findViewById<View>(R.id.about_open).setOnClickListener { showAbout(true) }
         findViewById<View>(R.id.about_close).setOnClickListener { showAbout(false) }
+        findViewById<View>(R.id.wardrobe_open).setOnClickListener { showWardrobe(true) }
+        findViewById<View>(R.id.wardrobe_close).setOnClickListener { showWardrobe(false) }
+        findViewById<View>(R.id.share).setOnClickListener { share() }
         pauseButton.setOnClickListener { pause() }
         soundButton.setOnClickListener { setMuted(!music.muted) }
         findViewById<View>(R.id.resume).setOnClickListener { showCountdown(3) }
@@ -92,6 +121,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) {
             when {
                 about.isVisible -> showAbout(false)
+                wardrobe.isVisible -> showWardrobe(false)
                 game.engine.phase == Phase.RUNNING || countdown.isVisible -> pause()
                 game.engine.phase != Phase.IDLE -> showMenu()
                 else -> finish()
@@ -103,7 +133,7 @@ class MainActivity : ComponentActivity() {
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
             game.topInset = cutout.top
-            for (id in intArrayOf(R.id.menu, R.id.about, R.id.pause_panel, R.id.game_over_panel, R.id.hud)) {
+            for (id in intArrayOf(R.id.menu, R.id.about, R.id.wardrobe, R.id.pause_panel, R.id.game_over_panel, R.id.hud)) {
                 findViewById<View>(id).updatePadding(cutout.left, cutout.top, cutout.right, max(cutout.bottom, keyboard.bottom))
             }
             insets
@@ -118,6 +148,7 @@ class MainActivity : ComponentActivity() {
     private fun play() {
         val name = nameInput.text.toString().trim().uppercase().ifEmpty { "ANON" }
         prefs.edit { putString(KEY_NAME, name) }
+        if (name != game.playerName) nameTaken = false
         game.playerName = name
         WindowCompat.getInsetsController(window, nameInput).hide(WindowInsetsCompat.Type.ime())
         startRun()
@@ -140,8 +171,8 @@ class MainActivity : ComponentActivity() {
     private fun startRun() {
         show(null)
         game.requestFocus()
+        banked = 0
         game.startRun()
-        music.playRun()
     }
 
     private fun reboot() {
@@ -173,6 +204,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showMenu() {
+        bankTickets()
         game.quitRun()
         music.playMenu()
         show(menu)
@@ -182,6 +214,93 @@ class MainActivity : ComponentActivity() {
     private fun showAbout(open: Boolean) {
         about.isVisible = open
         if (open) music.playAbout() else music.carryOn()
+    }
+
+    // ---- Tickets and costumes ----
+
+    /** Puts the tickets of this run in the purse. Quitting a run doesn't lose them. */
+    private fun bankTickets() {
+        val won = game.engine.tickets
+        if (game.engine.phase == Phase.IDLE || won == banked) return
+        purse += won - banked
+        banked = won
+        showPurse()
+    }
+
+    private fun showPurse() {
+        val tickets = resources.getQuantityString(R.plurals.tickets, purse, purse)
+        for (id in intArrayOf(R.id.menu_tickets, R.id.wardrobe_tickets)) findViewById<TextView>(id).text = tickets
+    }
+
+    private fun wear(costume: Costume) {
+        prefs.edit { putString(KEY_COSTUME, costume.name) }
+        game.costume = costume
+        findViewById<ImageView>(R.id.menu_goat).setImageResource(costume.portrait)
+        showPurse()
+    }
+
+    private val owned get() = prefs.getStringSet(KEY_OWNED, null).orEmpty() + Costume.RINGLEADER.name
+
+    private fun showWardrobe(open: Boolean) {
+        wardrobe.isVisible = open
+        if (!open) return
+        val rail = findViewById<LinearLayout>(R.id.costumes)
+        rail.removeAllViews()
+        for (costume in Costume.entries) {
+            val row = layoutInflater.inflate(R.layout.costume_row, rail, false)
+            row.findViewById<ImageView>(R.id.costume_picture).setImageResource(costume.portrait)
+            row.findViewById<TextView>(R.id.costume_name).setText(costume.title)
+            row.tag = costume
+            row.isActivated = costume == game.costume
+            val price = row.findViewById<TextView>(R.id.costume_price)
+            price.text = resources.getQuantityString(R.plurals.tickets, costume.price, costume.price)
+            price.isVisible = costume.name !in owned
+            val button = row.findViewById<TextView>(R.id.costume_button)
+            when {
+                costume == game.costume -> button.setText(R.string.wearing)
+                costume.name in owned -> button.setText(R.string.wear)
+                costume.price <= purse -> button.setText(R.string.buy)
+                else -> button.text = getString(R.string.need_more, costume.price - purse)
+            }
+            button.isEnabled = costume != game.costume && (costume.name in owned || costume.price <= purse)
+            button.alpha = if (button.isEnabled || costume == game.costume) 1f else 0.5f
+            button.setOnClickListener { buyOrWear(costume) }
+            rail.addView(row)
+        }
+    }
+
+    private fun buyOrWear(costume: Costume) {
+        if (costume.name !in owned) {
+            if (costume.price > purse) return
+            purse -= costume.price
+            prefs.edit { putStringSet(KEY_OWNED, owned + costume.name) }
+        }
+        wear(costume)
+        showWardrobe(true)
+    }
+
+    /** Makes a picture of the score and lets the player pick an app to send it with. */
+    private fun share() {
+        val act = game.engine.act
+        val card = ShareCard(game.engine.score, act, game.costume, game.playerName)
+        val text = getString(R.string.share_text, card.score, act.numeral, getString(act.look.title))
+        network.execute {
+            val picture = try {
+                card.save(this)
+            } catch (e: IOException) {
+                return@execute // no room left on the phone
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("image/png")
+                    .putExtra(Intent.EXTRA_STREAM, picture)
+                    .putExtra(Intent.EXTRA_TEXT, text)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = ClipData.newRawUri(null, picture) // shows the picture in Android's own share screen
+                startActivity(Intent.createChooser(send, null))
+            }
+        }
     }
 
     private fun onGameOver(score: Int) {
@@ -197,6 +316,15 @@ class MainActivity : ComponentActivity() {
         findViewById<TextView>(R.id.final_best).text = getString(R.string.top_score, game.highScore)
         findViewById<View>(R.id.new_record).isVisible = isRecord
         findViewById<View>(R.id.final_best).isVisible = !isRecord
+        val act = game.engine.act
+        findViewById<TextView>(R.id.final_act).text = getString(R.string.reached, act.numeral, getString(act.look.title))
+        val won = game.engine.tickets
+        findViewById<TextView>(R.id.final_tickets).run {
+            text = resources.getQuantityString(R.plurals.tickets_won, won, won)
+            isVisible = won > 0
+        }
+        bankTickets()
+        findViewById<View>(R.id.name_taken).isVisible = false
         show(gameOverPanel)
         // Fade in slowly enough to see what happened.
         gameOverPanel.alpha = 0f
@@ -204,9 +332,18 @@ class MainActivity : ComponentActivity() {
 
         val name = game.playerName
         online({
-            leaderboard.submit(name, score)
-            leaderboard.top(LEADERBOARD_SIZE)
-        }, onDone = ::showLeaderboard)
+            val taken = try {
+                leaderboard.submit(name, score)
+                false
+            } catch (e: Leaderboard.NameTaken) {
+                true
+            }
+            taken to leaderboard.top(LEADERBOARD_SIZE)
+        }) { (taken, entries) ->
+            findViewById<View>(R.id.name_taken).isVisible = taken
+            nameTaken = taken
+            showLeaderboard(entries)
+        }
     }
 
     private fun setMuted(muted: Boolean) {
@@ -261,7 +398,7 @@ class MainActivity : ComponentActivity() {
                 rank.text = (i + 1).toString()
                 rank.setTextColor(getColor(RANK_COLORS.getOrElse(i) { R.color.text_dim }))
                 row.findViewById<TextView>(R.id.row_name).text = entry.name
-                row.isActivated = entry.name == game.playerName
+                row.isActivated = entry.name == game.playerName && !nameTaken
                 row.findViewById<TextView>(R.id.row_score).text = entry.score.toString()
                 rows.addView(row)
             }
@@ -286,7 +423,7 @@ class MainActivity : ComponentActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val phase = game.engine.phase
         when (keyCode) {
-            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A ->
+            in JUMP_KEYS ->
                 if (phase == Phase.RUNNING) {
                     if (event.repeatCount == 0) game.jump()
                     return true
@@ -306,6 +443,11 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode in JUMP_KEYS) game.release()
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
@@ -320,6 +462,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        bankTickets() // Android may close the app while it is in the background
         music.leaveApp() // before pausing, or the pause song would start
         pause()
     }
@@ -343,8 +486,16 @@ class MainActivity : ComponentActivity() {
         private const val COUNTDOWN_STEP_MS = 500L
         private val RANK_COLORS = listOf(R.color.gold, R.color.silver, R.color.bronze)
 
+        private const val KEY_TICKETS = "tickets"
+        private const val KEY_COSTUME = "costume"
+        private const val KEY_OWNED = "ownedCostumes"
+        private const val KEY_ACCOUNT = "account"
+        private val JUMP_KEYS = setOf(KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A)
+
         /** Tests replace this so they never write to the real leaderboard. */
-        internal var leaderboard = Leaderboard()
+        internal var leaderboards: (SharedPreferences) -> Leaderboard = { prefs ->
+            Leaderboard(Account(load = { prefs.getString(KEY_ACCOUNT, null) }, save = { prefs.edit { putString(KEY_ACCOUNT, it) } }))
+        }
 
         /** Tests replace this too, because builds on GitHub have no songs. */
         internal var songs: (Context) -> List<Uri> = Music::bundledSongs

@@ -4,78 +4,80 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 
 /**
- * The global high scores: the same Firebase database, and the same data layout, as the web
- * version (scores/NAME = {name, score, timestamp}). Uses Firebase's plain web address API, so
- * the app needs no Firebase library.
+ * The global high scores, in a Firebase database: carnival/NAME = {name, score, timestamp, uid}. Uses
+ * Firebase's plain web address API, so the app needs no Firebase library.
+ *
+ * The Android game has its own list, as the "scores" list next to it is full of scores from a 3D
+ * version of the web game. That one counted the distance, so its scores run into the thousands.
+ *
+ * A name belongs to the first [account] that saves a score under it. The rules in
+ * firebase/database.rules.json make the database insist on that too.
  *
  * Every function here blocks, so call them off the main thread. They throw [IOException] when
  * the phone is offline or the server says no.
  */
-class Leaderboard(private val baseUrl: String = "https://game-dd2e6-default-rtdb.firebaseio.com") {
-
+class Leaderboard(
+    private val account: Account,
+    private val baseUrl: String = "https://game-dd2e6-default-rtdb.firebaseio.com",
+) {
     data class Entry(val name: String, val score: Int)
+
+    /** Somebody else has saved scores under this name. */
+    class NameTaken : Exception()
 
     fun top(count: Int): List<Entry> {
         val body = try {
-            request("GET", "$baseUrl/scores.json?orderBy=%22score%22&limitToLast=$count")
-        } catch (e: HttpException) {
+            Http.request("GET", "$baseUrl/$LIST.json?orderBy=%22score%22&limitToLast=$count")
+        } catch (e: Http.Refused) {
             // Firebase only sorts for us if the database has an index on "score". If it hasn't,
             // it answers 400, so get the scores unsorted instead.
             if (e.code != 400) throw e
-            request("GET", "$baseUrl/scores.json")
+            Http.request("GET", "$baseUrl/$LIST.json")
         }
         return parse(body).take(count)
     }
 
-    /** The best score saved online under [name], or null if there is none. */
+    /** The best score this player has saved online under [name], or null if there is none. */
     fun best(name: String): Int? {
-        val key = keyFor(name) ?: return null
-        return request("GET", "$baseUrl/scores/$key/score.json").trim().toDoubleOrNull()?.toInt()
+        val saved = saved(name) ?: return null
+        if (saved.has("uid") && saved.getString("uid") != account.pass()?.uid) return null
+        return saved.optDouble("score").takeUnless { it.isNaN() }?.toInt()
     }
 
-    /** Saves [score] under [name], unless a better or equal one is already there. */
-    fun submit(name: String, score: Int, now: Long = System.currentTimeMillis()) {
+    /** Saves [score] under [name], unless a better or equal one is already there. Throws [NameTaken]. */
+    fun submit(name: String, score: Int) {
+        if (score < 1) return
         val key = keyFor(name) ?: return
-        if (score <= (best(name) ?: 0)) return
-        val body = JSONObject().put("name", name).put("score", score).put("timestamp", now)
-        request("PUT", "$baseUrl/scores/$key.json", body.toString())
+        val saved = saved(name)
+        val pass = account.pass()
+        if (saved != null && saved.has("uid") && saved.getString("uid") != pass?.uid) throw NameTaken()
+        if (saved != null && score <= saved.optDouble("score", 0.0)) return
+        val body = JSONObject().put("name", clean(name)).put("score", score)
+            .put("timestamp", JSONObject().put(".sv", "timestamp")) // the server fills in its own time
+        if (pass != null) body.put("uid", pass.uid)
+        Http.request("PUT", "$baseUrl/$LIST/$key.json" + if (pass != null) "?auth=${pass.token}" else "", body.toString())
     }
 
-    private class HttpException(val code: Int) : IOException("HTTP $code")
-
-    private fun request(method: String, url: String, body: String? = null): String {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = method
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.outputStream.use { it.write(body.toByteArray()) }
-            }
-            if (connection.responseCode !in 200..299) throw HttpException(connection.responseCode)
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
+    private fun saved(name: String): JSONObject? {
+        val key = keyFor(name) ?: return null
+        return JSONTokener(Http.request("GET", "$baseUrl/$LIST/$key.json")).nextValue() as? JSONObject
     }
 
     companion object {
+        private const val LIST = "carnival"
+
         /**
          * The database key for a player name, or null if nothing usable is left of it. An empty
          * key must never be used: it would point at the whole list and overwrite everybody.
          */
-        fun keyFor(name: String): String? {
-            val cleaned = name.replace(Regex("""[.#$\[\]/\p{Cntrl}]"""), "").trim().take(50)
-            if (cleaned.isEmpty()) return null
-            return URLEncoder.encode(cleaned, "UTF-8").replace("+", "%20")
-        }
+        fun keyFor(name: String): String? =
+            clean(name).ifEmpty { null }?.let { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+
+        /** Without the characters that Firebase does not allow in a key. */
+        private fun clean(name: String) = name.replace(Regex("""[.#$\[\]/\p{Cntrl}]"""), "").trim().take(12).trim()
 
         /** Best score first. Skips anything that isn't a proper entry. */
         fun parse(json: String): List<Entry> {

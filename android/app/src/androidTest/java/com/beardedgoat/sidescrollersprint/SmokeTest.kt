@@ -37,7 +37,8 @@ import kotlin.math.cos
 class SmokeTest {
 
     @Test fun playsARunFromStartToCrash() {
-        MainActivity.leaderboard = Leaderboard("http://127.0.0.1:9") // stay off the real leaderboard
+        val nowhere = "http://127.0.0.1:9" // stay off the real leaderboard
+        MainActivity.leaderboards = { Leaderboard(Account({ null }, {}, nowhere, nowhere), nowhere) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var activity: MainActivity
             scenario.onActivity { activity = it }
@@ -46,6 +47,18 @@ class SmokeTest {
             waitFor("landing", engine) { engine.grounded && engine.phase == Phase.RUNNING }
             waitFor("the crash", engine) { engine.phase == Phase.GAME_OVER }
             onMain { assertTrue(activity.findViewById<View>(R.id.game_over_panel).isVisible) }
+        }
+    }
+
+    /** All the pictures of all the acts must fit in a real phone's memory. */
+    @Test fun showsEveryAct() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var game: GameView
+            scenario.onActivity { game = it.findViewById(R.id.game) }
+            for (act in Act.entries) {
+                onMain { game.startRun(act) }
+                waitFor("$act to start", game.engine) { game.engine.phase == Phase.RUNNING && game.engine.grounded }
+            }
         }
     }
 
@@ -71,7 +84,7 @@ class SmokeTest {
     }
 
     /** A one-second tone from the test's own files; the real songs aren't on GitHub. */
-    private fun tone(name: String = "run-tone.mp3"): Uri {
+    private fun tone(name: String = "act1-tone.mp3"): Uri {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val file = File(instrumentation.targetContext.cacheDir, name)
         instrumentation.context.assets.open("run-tone.mp3").use { from -> file.outputStream().use { from.copyTo(it) } }
@@ -89,11 +102,33 @@ class SmokeTest {
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) repeats.countDown()
                 }
             })
-            music.playRun()
+            music.playAct(Act.MIDWAY)
         }
         val repeated = repeats.await(30, TimeUnit.SECONDS)
         onMain { music.release() }
         assertTrue("the song started over three times", repeated)
+    }
+
+    /** Between two acts the old song fades out and the next one starts, at full volume. */
+    @Test fun songChangesWithTheAct() {
+        lateinit var music: Music
+        val songs = listOf(tone(), tone("act2-tone.mp3"))
+        onMain {
+            music = Music(InstrumentationRegistry.getInstrumentation().targetContext, songs)
+            music.playAct(Act.MIDWAY)
+            music.playAct(Act.MIRRORS)
+        }
+        var right = false
+        for (attempt in 1..100) {
+            onMain {
+                val song = music.main.currentMediaItem?.localConfiguration?.uri?.lastPathSegment
+                right = song == "act2-tone.mp3" && music.main.isPlaying && music.main.volume == 1f
+            }
+            if (right) break
+            Thread.sleep(100)
+        }
+        onMain { music.release() }
+        assertTrue("the second act's song plays", right)
     }
 
     /** The two players must not cut each other off: Android tells the last one that started to have the sound. */
@@ -114,7 +149,7 @@ class SmokeTest {
             }
             onMain { assertTrue("$what, and it stays that way", playing.isPlaying && !silent.isPlaying) }
         }
-        onMain { music.playRun() }
+        onMain { music.playAct(Act.MIDWAY) }
         expect("run song", music.main, music.interlude)
         onMain { music.playPause() }
         expect("pause song", music.interlude, music.main)
