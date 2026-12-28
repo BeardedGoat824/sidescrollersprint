@@ -228,6 +228,33 @@ class GameEngineTest {
         }
     }
 
+    @Test fun `the rings start big and are small in the last act`() {
+        val sizes = mutableMapOf<Act, MutableSet<Float>>()
+        for (seed in 1..10) phone(seed).let { engine ->
+            play(engine, goal = 200) { engine.obstacles.filter { it.kind == Kind.HOOP }.forEach { sizes.getOrPut(engine.act) { mutableSetOf() } += it.size } }
+        }
+        assertEquals(mapOf(Act.BIG_TOP to setOf(1.3f), Act.RINGMASTER to setOf(1f)), sizes)
+    }
+
+    @Test fun `a full jump fits through a big ring but not through a small one`() {
+        for ((act, end) in listOf(Act.BIG_TOP to Phase.RUNNING, Act.RINGMASTER to Phase.GAME_OVER)) for (seed in 1..60) {
+            val engine = phone(seed)
+            val bot = Bot(engine)
+            engine.start(act)
+            // Up to the first ring that comes alone.
+            while (engine.obstacles.singleOrNull { !it.passed }?.kind != Kind.HOOP) {
+                bot.play()
+                engine.update(1f / 60)
+            }
+            val ring = engine.obstacles.single { !it.passed }
+            while (!ring.passed && engine.phase == Phase.RUNNING) {
+                if (engine.grounded && (ring.middle - engine.playerX) / engine.speed < 0.4f) engine.jump()
+                engine.update(1f / 60)
+            }
+            assertEquals("$act, seed $seed", end, engine.phase)
+        }
+    }
+
     @Test fun `near misses are worth a point more, but don't come for free`() {
         var close = 0
         var points = 0

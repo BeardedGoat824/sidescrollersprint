@@ -410,7 +410,7 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
             Kind.JACK -> drawJack(canvas, scenery, o, floor)
             Kind.TRAPEZE -> drawTrapeze(canvas, scenery, o, floor)
             Kind.HOOP -> {
-                canvas.drawLine(o.middle, 0f, o.middle, floor - 172, rope)
+                canvas.drawLine(o.middle, 0f, o.middle, floor - 172 * o.size, rope)
                 scenery.hoopFar?.let { drawHoop(canvas, it, o, floor) }
             }
             Kind.WEIGHT -> scenery.weight?.let {
@@ -453,8 +453,9 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
     }
 
     private fun drawHoop(canvas: Canvas, picture: Bitmap, o: GameEngine.Obstacle, floor: Float) {
-        val half = Scenery.HOOP_WIDTH / 2
-        drawGlowing(canvas, picture, Scenery.HOOP_WIDTH, Scenery.HOOP_HEIGHT, o.middle - half, floor - Scenery.HOOP_HEIGHT, o.middle + half, floor)
+        val w = Scenery.HOOP_WIDTH * o.size
+        val h = Scenery.HOOP_HEIGHT * o.size
+        drawGlowing(canvas, picture, w, h, o.middle - w / 2, floor - h, o.middle + w / 2, floor)
     }
 
     private fun drawTicket(canvas: Canvas, cast: Cast, t: GameEngine.Ticket) {

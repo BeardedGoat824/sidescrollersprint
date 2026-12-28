@@ -85,8 +85,8 @@ class Scenery(
     val jackBox = onlyFor(Kind.JACK) { withGlow(R.drawable.jack_box, JACK_BOX_WIDTH, GameEngine.JACK_SHUT, GameEngine.VIOLET) }
     val jack = onlyFor(Kind.JACK) { withGlow(R.drawable.jack, BLOCK_WIDTH, JACK_HEIGHT, GameEngine.VIOLET) }
     val trapeze = onlyFor(Kind.TRAPEZE) { withGlow(R.drawable.trapeze, TRAPEZE_WIDTH, TRAPEZE_HEIGHT, GameEngine.BLOOD) }
-    val hoopFar = onlyFor(Kind.HOOP) { withGlow(R.drawable.hoop_far, HOOP_WIDTH, HOOP_HEIGHT, EMBER) }
-    val hoopNear = onlyFor(Kind.HOOP) { withGlow(R.drawable.hoop_near, HOOP_WIDTH, HOOP_HEIGHT, EMBER) }
+    val hoopFar = onlyFor(Kind.HOOP) { withGlow(R.drawable.hoop_far, HOOP_WIDTH * act.rings, HOOP_HEIGHT * act.rings, EMBER) }
+    val hoopNear = onlyFor(Kind.HOOP) { withGlow(R.drawable.hoop_near, HOOP_WIDTH * act.rings, HOOP_HEIGHT * act.rings, EMBER) }
     val weight = onlyFor(Kind.WEIGHT) { withGlow(R.drawable.weight, WEIGHT_SIZE, WEIGHT_SIZE, EMBER) }
 
     /** Holding his weights up, and throwing one. */
