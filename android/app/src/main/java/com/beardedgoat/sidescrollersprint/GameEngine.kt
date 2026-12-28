@@ -19,7 +19,7 @@ class GameEngine(private val random: Random = Random.Default) {
     class Obstacle(val kind: Kind, var x: Float, val w: Float, val fullHeight: Float, val colorIndex: Int) {
         var passed = false
 
-        /** How near the goat has come to it so far,, for [Kind.near]. */
+        /** How near the goat has come to it so far, for [Kind.near]. */
         var closest = Float.MAX_VALUE
 
         /** How far a [Kind.JACK] is out of its box, from 0 to 1. */
@@ -95,6 +95,9 @@ class GameEngine(private val random: Random = Random.Default) {
     private var spawnTimer = 0f
     private var nextSpawnTime = 0f
 
+    /** Has nothing turned up in this act yet? */
+    private var opening = true
+
     /** Is the finger down? Letting go early makes a jump a hop. */
     private var holding = false
     private var jumping = false
@@ -127,6 +130,7 @@ class GameEngine(private val random: Random = Random.Default) {
         earlyTap = 0f
         trailTimer = 0f
         spawnTimer = 0f
+        opening = true
         // Narrow screens hold the first block back, so it never arrives sooner than on wide ones.
         nextSpawnTime = max(0f, FIRST_BLOCK - (width - playerX) / START_SPEED)
         phase = Phase.RUNNING
@@ -252,6 +256,7 @@ class GameEngine(private val random: Random = Random.Default) {
             if (obstacles.isNotEmpty()) return
             if (act == Act.STRONGMAN) tickets += STRONGMAN_PRIZE
             act = next
+            opening = true
             ticketsInSight.clear()
             spawnTimer = 0f
             nextSpawnTime = CHANGE_TIME
@@ -270,10 +275,8 @@ class GameEngine(private val random: Random = Random.Default) {
     private fun finale() = if (act.next != null) 1f else max(TIGHTEST, 1 - (score - act.from) / 100f * (1 - TIGHTEST))
 
     private fun pickKind(): Kind {
-        // The first few points are boxes only, to find your feet.
-        if (score < WARM_UP) return Kind.BOX
-        // Every act opens with what is new in it.
-        if (score == act.from && obstacles.isEmpty()) return act.kinds.first()
+        // Every act opens with what is new in it. The first one is only boxes for a while, to find your feet.
+        if (opening || score < WARM_UP) return act.kinds.first().also { opening = false }
         return act.kinds[random.nextInt(act.kinds.size)]
     }
 

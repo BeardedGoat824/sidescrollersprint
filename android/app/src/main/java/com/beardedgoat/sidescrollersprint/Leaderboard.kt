@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.IOException
 import java.net.URLEncoder
+import kotlin.math.min
 
 /**
  * The global high scores, in a Firebase database: carnival/NAME = {name, score, timestamp, uid}. Uses
@@ -43,7 +44,7 @@ class Leaderboard(
     /** The best score this player has saved online under [name], or null if there is none. */
     fun best(name: String): Int? {
         val saved = saved(name) ?: return null
-        if (saved.has("uid") && saved.getString("uid") != account.pass()?.uid) return null
+        if (saved.has("uid") && saved.getString("uid") != account.pass().uid) return null
         return saved.optDouble("score").takeUnless { it.isNaN() }?.toInt()
     }
 
@@ -53,12 +54,12 @@ class Leaderboard(
         val key = keyFor(name) ?: return
         val saved = saved(name)
         val pass = account.pass()
-        if (saved != null && saved.has("uid") && saved.getString("uid") != pass?.uid) throw NameTaken()
-        if (saved != null && score <= saved.optDouble("score", 0.0)) return
-        val body = JSONObject().put("name", clean(name)).put("score", score)
+        if (saved != null && saved.has("uid") && saved.getString("uid") != pass.uid) throw NameTaken()
+        val points = min(score, HIGHEST)
+        if (saved != null && points <= saved.optDouble("score", 0.0)) return
+        val body = JSONObject().put("name", clean(name)).put("score", points).put("uid", pass.uid)
             .put("timestamp", JSONObject().put(".sv", "timestamp")) // the server fills in its own time
-        if (pass != null) body.put("uid", pass.uid)
-        Http.request("PUT", "$baseUrl/$LIST/$key.json" + if (pass != null) "?auth=${pass.token}" else "", body.toString())
+        Http.request("PUT", "$baseUrl/$LIST/$key.json?auth=${pass.token}", body.toString())
     }
 
     private fun saved(name: String): JSONObject? {
@@ -69,6 +70,9 @@ class Leaderboard(
     companion object {
         private const val LIST = "carnival"
 
+        /** The database takes no higher score: see android/firebase/database.rules.json. */
+        private const val HIGHEST = 2000
+
         /**
          * The database key for a player name, or null if nothing usable is left of it. An empty
          * key must never be used: it would point at the whole list and overwrite everybody.
@@ -77,7 +81,7 @@ class Leaderboard(
             clean(name).ifEmpty { null }?.let { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 
         /** Without the characters that Firebase does not allow in a key. */
-        private fun clean(name: String) = name.replace(Regex("""[.#$\[\]/\p{Cntrl}]"""), "").trim().take(12).trim()
+        fun clean(name: String) = name.replace(Regex("""[.#$\[\]/\p{Cntrl}]"""), "").trim().take(12).trim()
 
         /** Best score first. Skips anything that isn't a proper entry. */
         fun parse(json: String): List<Entry> {

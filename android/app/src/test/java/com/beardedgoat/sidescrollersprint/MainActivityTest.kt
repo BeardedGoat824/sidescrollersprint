@@ -1,10 +1,13 @@
 package com.beardedgoat.sidescrollersprint
 
+import android.content.Context
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.children
 import androidx.core.view.isVisible
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import okhttp3.mockwebserver.Dispatcher
@@ -13,11 +16,14 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -251,6 +257,111 @@ class MainActivityTest : AppTest() {
         assertTrue(headline.layout.getLineWidth(0) <= headline.width)
     }
 
+    /** What the crash screen says about the leaderboard, or null for nothing. */
+    private val note get() = (view(R.id.board_note) as TextView).takeIf { it.isVisible }?.text?.toString()
+
+    @Test fun `a score made offline is sent later`() {
+        val sent = mutableListOf<String>()
+        var online = false
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (!online) return MockResponse().setResponseCode(503)
+                if (request.method == "PUT") sent += request.path + request.body.readUtf8()
+                return MockResponse().setBody(if ("token" in request.path!!) """{"user_id":"me","id_token":"pass","refresh_token":"key","expires_in":"3600"}""" else "null")
+            }
+        }
+        useLeaderboard("http://127.0.0.1:${server.port}")
+        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        startAs("mr. goat")
+        assertEquals("the same as on the leaderboard", "MR GOAT", game.playerName)
+        play { engine.score >= 2 }
+        crash()
+        await("the message") { note == activity.getString(R.string.score_waiting) }
+        passTime(600)
+        screenshot("score_waiting")
+        val score = engine.score
+
+        online = true
+        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get() // opened again later
+        await("the score to be sent") { sent.isNotEmpty() }
+        assertTrue(sent.single().startsWith("/carnival/MR%20GOAT.json?auth=pass") && sent.single().contains(""""score":$score,"""))
+        server.shutdown()
+    }
+
+    @Test fun `without a stage name nothing is sent`() {
+        startAs(" ")
+        play { engine.score >= 1 }
+        crash()
+        await("the message") { note == activity.getString(R.string.no_name) }
+        assertFalse(RuntimeEnvironment.getApplication().getSharedPreferences("game", Context.MODE_PRIVATE).contains("unsentScores"))
+    }
+
+    @Test fun `a tap meant as a jump does not leave the crash screen`() {
+        for (button in listOf(R.id.game_over_menu, R.id.share, R.id.retry)) {
+            game.startRun()
+            crash()
+            passTime(64)
+            view(button).performClick()
+            passTime(64)
+            assertEquals(Phase.GAME_OVER, engine.phase)
+            assertNull(shadowOf(activity).nextStartedActivity)
+        }
+        passTime(600)
+        view(R.id.game_over_menu).performClick()
+        assertTrue(view(R.id.menu).isVisible)
+    }
+
+    @Test fun `pulling down the notifications pauses the run`() {
+        startAs("goat")
+        passTime(300)
+        activity.onWindowFocusChanged(false)
+        assertEquals(Phase.PAUSED, engine.phase)
+        activity.onWindowFocusChanged(true)
+        passTime(300)
+        assertEquals("until the player is ready", Phase.PAUSED, engine.phase)
+        assertTrue(view(R.id.pause_panel).isVisible)
+    }
+
+    /** Every word on the screens, for people who set their phone to large letters. */
+    @Test @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
+    fun `large letters fit on a small phone`() {
+        RuntimeEnvironment.setFontScale(2f)
+        RuntimeEnvironment.getApplication().getSharedPreferences("game", Context.MODE_PRIVATE).edit().putInt("tickets", 1234).putInt("highScore", 1234).commit()
+        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        fun check(name: String, close: Int?) {
+            screenshot("large_$name")
+            fun words(view: View): List<TextView> = when {
+                !view.isShown -> emptyList()
+                view is TextView -> listOf(view)
+                view is ViewGroup -> view.children.flatMap(::words).toList()
+                else -> emptyList()
+            }
+            for (text in words(view(R.id.root))) {
+                val shown = text.layout
+                val last = shown.lineCount - 1
+                assertEquals("$name: all of \"${text.text}\"", text.text.length, shown.getLineEnd(last))
+                assertTrue("$name: \"${text.text}\" is too wide", (0..last).all { shown.getLineMax(it) <= shown.width + 1 })
+                if (text.text.length < 20 && text.id != R.id.name) assertEquals("$name: \"${text.text}\" on one line", 0, last)
+            }
+            if (close != null) {
+                val bottom = IntArray(2).also(view(close)::getLocationOnScreen)[1] + view(close).height
+                assertTrue("$name can be closed", view(close).height > 60 && bottom <= 1280)
+                view(close).performClick()
+            }
+        }
+        check("menu", null)
+        view(R.id.wardrobe_open).performClick()
+        check("costumes", R.id.wardrobe_close)
+        view(R.id.about_open).performClick()
+        check("about", R.id.about_close)
+        startAs("goat")
+        game.startRun(Act.BIG_TOP)
+        crash()
+        passTime(600)
+        check("game_over", null)
+    }
+
     private var owner = "me"
 
     @Test fun `leaderboard fills in when online`() {
@@ -278,7 +389,7 @@ class MainActivityTest : AppTest() {
         startAs("goat")
         while (engine.phase == Phase.RUNNING) passTime(16)
         await("own row to be highlighted") { ownRow().isActivated }
-        assertFalse(view(R.id.name_taken).isVisible)
+        assertFalse(view(R.id.board_note).isVisible)
         screenshot("game_over_online")
 
         // The same again, but now the name is somebody else's.
@@ -287,7 +398,7 @@ class MainActivityTest : AppTest() {
         view(R.id.retry).performClick()
         play { engine.score >= 1 }
         crash()
-        await("the message about the name") { view(R.id.name_taken).isVisible }
+        await("the message about the name") { note == activity.getString(R.string.name_taken) }
         assertFalse("somebody else's row", ownRow().isActivated)
         passTime(600)
         screenshot("name_taken")

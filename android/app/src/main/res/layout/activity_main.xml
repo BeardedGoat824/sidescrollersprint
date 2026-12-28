@@ -98,12 +98,16 @@
                     android:id="@+id/final_score"
                     style="@style/Headline"
                     android:includeFontPadding="false"
+                    android:paddingHorizontal="16dp"
                     android:shadowColor="@color/blood"
                     android:textSize="88sp" />
 
                 <TextView
                     android:id="@+id/new_record"
                     style="@style/Text"
+                    android:layout_marginVertical="-8dp"
+                    android:gravity="center"
+                    android:padding="8dp"
                     android:shadowColor="@color/poison"
                     android:shadowRadius="12"
                     android:text="@string/new_record"
@@ -120,6 +124,7 @@
                     android:id="@+id/final_act"
                     style="@style/Text"
                     android:layout_marginTop="10dp"
+                    android:breakStrategy="balanced"
                     android:gravity="center"
                     android:textSize="15sp" />
 
@@ -160,10 +165,11 @@
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/name_taken"
+                    android:id="@+id/board_note"
                     style="@style/Text"
                     android:layout_marginTop="14dp"
                     android:fontFamily="serif"
+                    android:breakStrategy="balanced"
                     android:gravity="center"
                     android:text="@string/name_taken"
                     android:textColor="@color/error"
@@ -278,23 +284,30 @@
 
                     <TextView
                         android:id="@+id/top_score"
-                        style="@style/Text"
+                        style="@style/OneLine"
                         android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:textColor="@color/poison"
-                        android:textSize="16sp" />
+                        android:layout_weight="4"
+                        android:autoSizeMaxTextSize="16sp"
+                        android:gravity="center_vertical"
+                        android:textColor="@color/poison" />
 
                     <TextView
                         android:id="@+id/menu_tickets"
-                        style="@style/Text"
-                        android:layout_marginEnd="14dp"
-                        android:textColor="@color/gold_light"
-                        android:textSize="14sp" />
+                        style="@style/OneLine"
+                        android:layout_width="0dp"
+                        android:layout_marginHorizontal="8dp"
+                        android:layout_weight="4"
+                        android:autoSizeMaxTextSize="14sp"
+                        android:gravity="center"
+                        android:textColor="@color/gold_light" />
 
                     <TextView
                         android:id="@+id/status"
-                        style="@style/Text"
-                        android:textSize="12sp" />
+                        style="@style/OneLine"
+                        android:layout_width="0dp"
+                        android:layout_weight="4"
+                        android:autoSizeMaxTextSize="12sp"
+                        android:gravity="center_vertical|end" />
                 </LinearLayout>
 
                 <include layout="@layout/leaderboard" />
@@ -437,16 +450,24 @@
                 android:textColor="@color/gold_light"
                 android:textSize="24sp" />
 
-            <TextView
-                style="@style/Text"
+            <ScrollView
                 android:layout_width="match_parent"
+                android:layout_height="0dp"
                 android:layout_marginTop="16dp"
                 android:layout_marginBottom="20dp"
-                android:fontFamily="serif"
-                android:lineSpacingMultiplier="1.35"
-                android:text="@string/about_text"
-                android:textColor="#F4E7CB"
-                android:textSize="16sp" />
+                android:layout_weight="1"
+                android:fadeScrollbars="false">
+
+                <TextView
+                    style="@style/Text"
+                    android:layout_width="match_parent"
+                    android:fontFamily="serif"
+                    android:lineSpacingMultiplier="1.35"
+                    android:paddingEnd="12dp"
+                    android:text="@string/about_text"
+                    android:textColor="#F4E7CB"
+                    android:textSize="16sp" />
+            </ScrollView>
 
             <com.beardedgoat.sidescrollersprint.TicketButton
                 android:id="@+id/about_close"

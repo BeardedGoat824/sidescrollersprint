@@ -11,6 +11,7 @@ import androidx.core.view.isVisible
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +21,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.ExecutorService
 
 
 @RunWith(RobolectricTestRunner::class)
@@ -140,9 +142,22 @@ class ShowTest : AppTest() {
         startAs("goat")
         play { engine.score >= 4 }
         crash()
-        view(R.id.share).performClick()
+        passTime(600)
+        // A slow connection must not hold it up, nor a second tap open it twice.
+        val network = MainActivity::class.java.getDeclaredField("network").run {
+            isAccessible = true
+            get(activity) as ExecutorService
+        }
+        network.execute { Thread.sleep(20_000) }
+        repeat(2) { view(R.id.share).performClick() }
         var chooser: Intent? = null
         await("the share screen") { shadowOf(activity).nextStartedActivity.also { chooser = it } != null }
+        repeat(20) {
+            Thread.sleep(20)
+            passTime(16)
+        }
+        assertNull("only one", shadowOf(activity).nextStartedActivity)
+        network.shutdownNow()
         val send = chooser!!.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
         assertEquals("image/png", send.type)
         assertTrue(send.getStringExtra(Intent.EXTRA_TEXT)!!.contains("I scored ${engine.score} "))

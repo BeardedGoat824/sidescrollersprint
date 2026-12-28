@@ -1,7 +1,6 @@
 package com.beardedgoat.sidescrollersprint
 
 import org.json.JSONObject
-import java.io.IOException
 import java.net.URLEncoder
 
 /**
@@ -21,15 +20,10 @@ class Account(
 
     private var pass: Pass? = null
 
-    /** Blocks. Returns null if the database's owner has not turned on anonymous sign-in. */
-    fun pass(now: Long = System.currentTimeMillis()): Pass? {
+    /** Blocks. Throws an IOException if Firebase can't be reached or won't give us one. */
+    fun pass(now: Long = System.currentTimeMillis()): Pass {
         pass?.let { if (now < it.expires) return it }
-        pass = try {
-            load()?.let { refresh(it, now) } ?: signUp(now)
-        } catch (e: Http.Refused) {
-            null
-        }
-        return pass
+        return (load()?.let { refresh(it, now) } ?: signUp(now)).also { pass = it }
     }
 
     private fun refresh(key: String, now: Long): Pass? {

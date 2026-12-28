@@ -37,6 +37,7 @@ Getting past something is a point, and a very close call is one more. Golden tic
 | `MainActivity.kt` | Menu, costumes, pause, countdown, crash and how-to-play screens. |
 | `ShareCard.kt` | The picture that the SHARE button sends. |
 | `Leaderboard.kt`, `Account.kt` | Global top 5, and the anonymous ID that owns a stage name on it. |
+| `Unsent.kt` | Keeps scores made without internet until they can be sent. |
 
 They are in `app/src/main/java/com/beardedgoat/sidescrollersprint/`. To change the difficulty,
 edit the numbers at the bottom of `GameEngine.kt` and those in `Act.kt`.

@@ -5,6 +5,8 @@ APP=com.beardedgoat.sidescrollersprint
 OUT=app/build/emulator
 mkdir -p $OUT
 
+# Android explains full screen apps once, in front of the app, which would pause the game in the tests.
+adb shell settings put secure immersive_mode_confirmations confirmed
 ./gradlew connectedDebugAndroidTest
 
 adb uninstall $APP || true
