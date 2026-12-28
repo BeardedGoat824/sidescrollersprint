@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -37,7 +38,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefs: SharedPreferences
     internal lateinit var music: Music
     private lateinit var leaderboard: Leaderboard
+    private lateinit var unsent: Unsent
     private val network = Executors.newSingleThreadExecutor()
+
+    /** Apart from the network, so that sharing never has to wait for a slow connection. */
+    private val studio = Executors.newSingleThreadExecutor()
+    private var sharing = false
 
     private lateinit var game: GameView
     private lateinit var menu: View
@@ -59,11 +65,22 @@ class MainActivity : ComponentActivity() {
             prefs.edit { putInt(KEY_TICKETS, value) }
         }
     private var gameOverAt = 0L
+
+    /** So soon after a crash, a tap is meant as one more jump and not for a button. */
+    private val stillJumping get() = SystemClock.uptimeMillis() - gameOverAt < 500
     private var countdownLeft = 0
 
     /** Somebody else has the player's stage name on the leaderboard. */
     private var nameTaken = false
     private val countDown = Runnable { showCountdown(countdownLeft - 1) }
+
+    /** Letters larger than this don't fit on the signs and buttons, even on a wide phone. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        if (base.resources.configuration.fontScale > LARGEST_TEXT) {
+            applyOverrideConfiguration(Configuration().apply { fontScale = LARGEST_TEXT })
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +89,7 @@ class MainActivity : ComponentActivity() {
         prefs = getSharedPreferences("game", MODE_PRIVATE)
         music = Music(this, songs(this))
         leaderboard = leaderboards(prefs)
+        unsent = Unsent(load = { prefs.getString(KEY_UNSENT, null) }, save = { prefs.edit { putString(KEY_UNSENT, it) } })
 
         game = findViewById(R.id.game)
         menu = findViewById(R.id.menu)
@@ -110,12 +128,12 @@ class MainActivity : ComponentActivity() {
         findViewById<View>(R.id.about_close).setOnClickListener { showAbout(false) }
         findViewById<View>(R.id.wardrobe_open).setOnClickListener { showWardrobe(true) }
         findViewById<View>(R.id.wardrobe_close).setOnClickListener { showWardrobe(false) }
-        findViewById<View>(R.id.share).setOnClickListener { share() }
+        findViewById<View>(R.id.share).setOnClickListener { if (!stillJumping) share() }
         pauseButton.setOnClickListener { pause() }
         soundButton.setOnClickListener { setMuted(!music.muted) }
         findViewById<View>(R.id.resume).setOnClickListener { showCountdown(3) }
         findViewById<View>(R.id.pause_menu).setOnClickListener { showMenu() }
-        findViewById<View>(R.id.game_over_menu).setOnClickListener { showMenu() }
+        findViewById<View>(R.id.game_over_menu).setOnClickListener { if (!stillJumping) showMenu() }
         findViewById<View>(R.id.retry).setOnClickListener { reboot() }
 
         onBackPressedDispatcher.addCallback(this) {
@@ -146,7 +164,9 @@ class MainActivity : ComponentActivity() {
     // ---- Moving between screens ----
 
     private fun play() {
-        val name = nameInput.text.toString().trim().uppercase().ifEmpty { "ANON" }
+        // As it will be on the leaderboard, which can't have dots and a few other characters.
+        val name = Leaderboard.clean(nameInput.text.toString().uppercase()).ifEmpty { NO_NAME }
+        if (name != NO_NAME) nameInput.setText(name)
         prefs.edit { putString(KEY_NAME, name) }
         if (name != game.playerName) nameTaken = false
         game.playerName = name
@@ -154,7 +174,7 @@ class MainActivity : ComponentActivity() {
         startRun()
 
         // A better score saved online under this name counts as this player's high score.
-        if (name != "ANON") online({ leaderboard.best(name) }) { best ->
+        if (name != NO_NAME) online({ leaderboard.best(name) }) { best ->
             if (best != null && best > game.highScore && game.playerName == name) setHighScore(best)
         }
     }
@@ -176,8 +196,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun reboot() {
-        // Ignore the tap of someone who was still trying to jump when they crashed.
-        if (SystemClock.uptimeMillis() - gameOverAt > 500) startRun()
+        if (!stillJumping) startRun()
     }
 
     private fun pause() {
@@ -281,13 +300,16 @@ class MainActivity : ComponentActivity() {
 
     /** Makes a picture of the score and lets the player pick an app to send it with. */
     private fun share() {
+        if (sharing) return
+        sharing = true // until the player comes back from the other app
         val act = game.engine.act
         val card = ShareCard(game.engine.score, act, game.costume, game.playerName)
         val text = getString(R.string.share_text, card.score, act.numeral, getString(act.look.title))
-        network.execute {
+        studio.execute {
             val picture = try {
                 card.save(this)
             } catch (e: IOException) {
+                runOnUiThread { sharing = false }
                 return@execute // no room left on the phone
             }
             runOnUiThread {
@@ -324,26 +346,14 @@ class MainActivity : ComponentActivity() {
             isVisible = won > 0
         }
         bankTickets()
-        findViewById<View>(R.id.name_taken).isVisible = false
+        findViewById<View>(R.id.board_note).isVisible = false
         show(gameOverPanel)
         // Fade in slowly enough to see what happened.
         gameOverPanel.alpha = 0f
         gameOverPanel.animate().alpha(1f).setStartDelay(250).setDuration(250)
 
-        val name = game.playerName
-        online({
-            val taken = try {
-                leaderboard.submit(name, score)
-                false
-            } catch (e: Leaderboard.NameTaken) {
-                true
-            }
-            taken to leaderboard.top(LEADERBOARD_SIZE)
-        }) { (taken, entries) ->
-            findViewById<View>(R.id.name_taken).isVisible = taken
-            nameTaken = taken
-            showLeaderboard(entries)
-        }
+        if (score > 0 && game.playerName != NO_NAME) unsent.add(game.playerName, score)
+        loadLeaderboard()
     }
 
     private fun setMuted(muted: Boolean) {
@@ -361,10 +371,33 @@ class MainActivity : ComponentActivity() {
 
     // ---- Leaderboard ----
 
-    private fun loadLeaderboard() = online({ leaderboard.top(LEADERBOARD_SIZE) }, onDone = ::showLeaderboard)
+    /** Sends the scores that haven't been sent yet and shows the top of the leaderboard. */
+    private fun loadLeaderboard() = online({
+        val taken = try {
+            unsent.send(leaderboard)
+        } catch (e: Http.Refused) {
+            emptySet() // they stay in unsent, and the leaderboard may still open
+        }
+        taken to leaderboard.top(LEADERBOARD_SIZE)
+    }, onEnd = ::showNote) { (taken, entries) ->
+        if (game.playerName in taken) nameTaken = true
+        showLeaderboard(entries)
+    }
 
-    /** Runs [work] in the background, then [onDone] back on the main thread if it worked. */
-    private fun <T> online(work: () -> T, onDone: (T) -> Unit) {
+    /** Says why the player's score isn't on the leaderboard, if it isn't. */
+    private fun showNote() = findViewById<TextView>(R.id.board_note).run {
+        val note = when {
+            game.playerName == NO_NAME -> R.string.no_name
+            nameTaken -> R.string.name_taken
+            game.playerName in unsent -> R.string.score_waiting
+            else -> null
+        }
+        isVisible = note != null
+        if (note != null) setText(note)
+    }
+
+    /** Runs [work] in the background, then back on the main thread [onDone] if it worked, and [onEnd] in any case. */
+    private fun <T> online(work: () -> T, onEnd: () -> Unit = {}, onDone: (T) -> Unit) {
         network.execute {
             val result = try {
                 Result.success(work())
@@ -379,6 +412,7 @@ class MainActivity : ComponentActivity() {
                 status.setTextColor(getColor(if (result.isSuccess) R.color.gold_light else R.color.error))
                 result.onSuccess(onDone)
                 if (result.isFailure) showLeaderboardMessage(R.string.leaderboard_offline)
+                onEnd()
             }
         }
     }
@@ -450,7 +484,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemBars()
+        // Something is in front of the game, such as the notifications.
+        if (hasFocus) hideSystemBars() else pause()
     }
 
     private fun hideSystemBars() {
@@ -469,12 +504,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        sharing = false
         music.returnToApp()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         network.shutdown()
+        studio.shutdown()
         music.release()
     }
 
@@ -482,7 +519,12 @@ class MainActivity : ComponentActivity() {
         private const val KEY_NAME = "name"
         private const val KEY_HIGH_SCORE = "highScore"
         private const val KEY_MUTED = "muted"
+        private const val KEY_UNSENT = "unsentScores"
         private const val LEADERBOARD_SIZE = 5
+
+        /** What the goat is called until the player types a stage name. It never goes on the leaderboard. */
+        private const val NO_NAME = "ANON"
+        private const val LARGEST_TEXT = 1.3f
         private const val COUNTDOWN_STEP_MS = 500L
         private val RANK_COLORS = listOf(R.color.gold, R.color.silver, R.color.bronze)
 

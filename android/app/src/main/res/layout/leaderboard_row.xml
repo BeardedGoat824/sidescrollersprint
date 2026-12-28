@@ -6,7 +6,7 @@
     android:orientation="horizontal"
     android:paddingStart="8dp"
     android:paddingTop="6dp"
-    android:paddingEnd="8dp"
+    android:paddingEnd="3dp"
     android:paddingBottom="6dp">
 
     <TextView
@@ -28,7 +28,8 @@
     <TextView
         android:id="@+id/row_score"
         style="@style/Text"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="7dp"
+        android:paddingHorizontal="5dp"
         android:shadowColor="@color/blood"
         android:shadowRadius="8"
         android:textColor="#FF6A5A"

@@ -25,29 +25,28 @@
 
         <TextView
             android:id="@+id/costume_name"
-            style="@style/Text"
+            style="@style/OneLine"
             android:layout_width="match_parent"
-            android:layout_height="22dp"
             android:autoSizeMaxTextSize="16sp"
-            android:autoSizeMinTextSize="10sp"
-            android:autoSizeTextType="uniform"
-            android:gravity="center_vertical"
-            android:maxLines="1" />
+            android:gravity="center_vertical" />
 
         <TextView
             android:id="@+id/costume_price"
-            style="@style/Text"
-            android:layout_marginTop="2dp"
-            android:textColor="@color/gold_light"
-            android:textSize="13sp" />
+            style="@style/OneLine"
+            android:layout_width="match_parent"
+            android:autoSizeMaxTextSize="13sp"
+            android:textColor="@color/gold_light" />
     </LinearLayout>
 
     <com.beardedgoat.sidescrollersprint.TicketButton
         android:id="@+id/costume_button"
         style="@style/TicketButton.Small"
         android:layout_width="108dp"
+        android:layout_height="58dp"
+        android:autoSizeMaxTextSize="14sp"
+        android:autoSizeMinTextSize="7dp"
+        android:autoSizeTextType="uniform"
         android:maxLines="1"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:textSize="14sp" />
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp" />
 </LinearLayout>

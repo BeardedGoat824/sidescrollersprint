@@ -140,6 +140,23 @@ class GameEngineTest {
         }
     }
 
+    @Test fun `every act opens with what is new in it`() {
+        for (seed in 1..40) {
+            val engine = phone(seed)
+            var opening: Act? = null
+            engine.onAct = { opening = it }
+            play(engine, goal = Act.RINGMASTER.from + 5) {
+                val act = opening
+                if (act != null && engine.obstacles.isNotEmpty()) {
+                    val met = if (engine.obstacles.size == 2) Kind.TWINS else engine.obstacles.single().kind
+                    assertEquals("seed $seed, $act at ${engine.score}", act.kinds.first(), met)
+                    opening = null
+                }
+            }
+            assertEquals(Act.RINGMASTER, engine.act)
+        }
+    }
+
     @Test fun `there is room for a small mistake`() {
         for (late in listOf(-0.05f, 0.05f)) for (act in Act.entries) for (seed in 1..10) {
             val engine = phone(seed)

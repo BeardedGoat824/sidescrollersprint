@@ -110,16 +110,52 @@ class LeaderboardTest {
         online("null")
         val account = account()
         val start = 1_000_000L
-        assertEquals("pass", account.pass(start)!!.token)
-        assertEquals("pass", account.pass(start + 50 * 60_000)!!.token)
-        assertEquals("pass2", account.pass(start + 56 * 60_000)!!.token)
+        assertEquals("pass", account.pass(start).token)
+        assertEquals("pass", account.pass(start + 50 * 60_000).token)
+        assertEquals("pass2", account.pass(start + 56 * 60_000).token)
     }
 
-    @Test fun `still saves scores while anonymous sign-in is off`() {
-        answer = { method, uri -> if ("signUp" in uri) 400 to """{"error":{"message":"ADMIN_ONLY_OPERATION"}}""" else 200 to if (method == "GET") "null" else "{}" }
-        leaderboard.submit("GOAT", 7)
-        assertTrue(writes.single().startsWith("PUT /carnival/GOAT.json {"))
-        assertTrue("uid" !in writes.single())
+    @Test fun `trouble with the sign-in is not mistaken for somebody else's name`() {
+        for (code in listOf(400, 429, 503)) {
+            answer = { _, uri -> if ("carnival" in uri) 200 to """{"name":"GOAT","score":5,"uid":"me"}""" else code to "{}" }
+            assertThrows("$code", IOException::class.java) { Leaderboard(account(), address).submit("GOAT", 7) }
+        }
+        assertEquals(emptyList<String>(), writes)
+    }
+
+    @Test fun `never sends more than the database takes`() {
+        online("null")
+        leaderboard.submit("GOAT", 2345)
+        assertTrue(writes.single().contains(""""score":2000"""))
+    }
+
+    private var savedScores: String? = null
+    private fun unsent() = Unsent({ savedScores }, { savedScores = it })
+
+    @Test fun `scores wait until the phone is online`() {
+        answer = { _, _ -> 503 to "" }
+        unsent().run {
+            add("GOAT", 7)
+            add("GOAT", 5)
+            add("KID", 3)
+            assertThrows(IOException::class.java) { send(leaderboard) }
+        }
+        assertTrue("GOAT" in unsent() && "KID" in unsent()) // the next time the app runs
+        online("null")
+        assertEquals(emptySet<String>(), unsent().send(leaderboard))
+        assertEquals(2, writes.size)
+        assertTrue(writes.single { "GOAT" in it }.contains(""""score":7"""))
+        assertTrue("GOAT" !in unsent() && "KID" !in unsent())
+        unsent().send(leaderboard)
+        assertEquals("nothing is sent twice", 2, writes.size)
+    }
+
+    @Test fun `a score under somebody else's name is not kept`() {
+        online("""{"name":"GOAT","score":5,"uid":"somebody else"}""")
+        unsent().add("GOAT", 7)
+        assertEquals(setOf("GOAT"), unsent().send(leaderboard))
+        assertEquals(emptyList<String>(), writes)
+        assertTrue("GOAT" !in unsent())
     }
 
     @Test fun `never writes to the whole list`() {

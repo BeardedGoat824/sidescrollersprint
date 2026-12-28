@@ -14,6 +14,14 @@
         <item name="android:textColor">#F4E7CB</item>
     </style>
 
+    <!-- Smaller letters rather than a second line. Set autoSizeMaxTextSize. -->
+    <style name="OneLine" parent="Text">
+        <item name="android:layout_height">26dp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">7dp</item>
+        <item name="android:maxLines">1</item>
+    </style>
+
     <style name="Headline" parent="Text">
         <item name="android:fontFamily">@font/rye</item>
         <item name="android:textSize">40sp</item>

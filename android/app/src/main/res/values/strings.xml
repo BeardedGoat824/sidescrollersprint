@@ -58,6 +58,8 @@
     <string name="wear">WEAR</string>
     <string name="wearing">WEARING</string>
     <string name="need_more">%1$d MORE</string>
+    <string name="no_name">Add a stage name on the menu to get on the board.</string>
+    <string name="score_waiting">Can\'t reach the board right now. Your best score goes up the next time you\'re online.</string>
     <string name="name_taken">That stage name belongs to somebody else. Pick another one to get on the board.</string>
     <string name="close">CLOSE</string>
     <string name="pause">Pause</string>
