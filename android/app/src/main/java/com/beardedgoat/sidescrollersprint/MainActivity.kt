@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
         wear(Costume.named(prefs.getString(KEY_COSTUME, null)))
 
         game.engine.onJump = { game.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+        game.engine.onSlide = game.engine.onJump
         game.engine.onTicket = { game.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
         game.onNearMiss = {
             game.performHapticFeedback(
@@ -465,6 +466,11 @@ class MainActivity : ComponentActivity() {
                     reboot()
                     return true
                 }
+            in SLIDE_KEYS ->
+                if (phase == Phase.RUNNING) {
+                    if (event.repeatCount == 0) game.slide()
+                    return true
+                }
             KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_BUTTON_START ->
                 if (phase == Phase.RUNNING) {
                     pause()
@@ -479,6 +485,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode in JUMP_KEYS) game.release()
+        if (keyCode in SLIDE_KEYS) game.standUp()
         return super.onKeyUp(keyCode, event)
     }
 
@@ -533,6 +540,7 @@ class MainActivity : ComponentActivity() {
         private const val KEY_OWNED = "ownedCostumes"
         private const val KEY_ACCOUNT = "account"
         private val JUMP_KEYS = setOf(KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A)
+        private val SLIDE_KEYS = setOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_BUTTON_X)
 
         /** Tests replace this so they never write to the real leaderboard. */
         internal var leaderboards: (SharedPreferences) -> Leaderboard = { prefs ->

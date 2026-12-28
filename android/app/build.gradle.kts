@@ -20,8 +20,8 @@ android {
         applicationId = "com.beardedgoat.sidescrollersprint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "3.0.3"
+        versionCode = 14
+        versionName = "3.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.TextView
@@ -188,5 +190,61 @@ class ShowTest : AppTest() {
         val hop = height { tap() }
         val jump = height { touch(MotionEvent.ACTION_DOWN) }
         assertTrue("hop $hop, jump $jump", hop in 65f..90f && jump > 115f)
+    }
+
+    @Test fun `one button slides, the other jumps, and two thumbs can use both`() {
+        fun thumbs(action: Int, vararg at: Pair<Int, Float>) { // each thumb's number, and how far to the right it is
+            val now = SystemClock.uptimeMillis()
+            val ids = at.map { (id, _) -> MotionEvent.PointerProperties().apply { this.id = id } }.toTypedArray()
+            val places = at.map { (_, x) -> MotionEvent.PointerCoords().apply { this.x = game.width * x; y = game.height * 0.88f } }.toTypedArray()
+            game.dispatchTouchEvent(MotionEvent.obtain(now, now, action, at.size, ids, places, 0, 0, 1f, 1f, 0, 0, 0, 0))
+        }
+        fun passEmptyTrack(ms: Int) = repeat(ms / 16) {
+            engine.obstacles.clear()
+            passTime(16)
+        }
+        startAs("goat")
+        passEmptyTrack(1000)
+        val slide = 0 to 0.25f
+        val jump = 1 to 0.75f
+        thumbs(MotionEvent.ACTION_DOWN, slide)
+        passEmptyTrack(100)
+        assertTrue("slides", engine.sliding)
+        thumbs(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), slide, jump)
+        passEmptyTrack(32)
+        assertFalse("the other thumb jumps", engine.sliding || engine.grounded)
+        thumbs(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), slide, jump)
+        passEmptyTrack(700)
+        assertTrue("slides on, because that thumb never let go", engine.grounded && engine.sliding)
+        thumbs(MotionEvent.ACTION_UP, slide)
+        passEmptyTrack(600)
+        assertFalse("and then gets up", engine.sliding)
+        assertEquals(Phase.RUNNING, engine.phase)
+    }
+
+    @Test fun `a thumb that stays on slide during a pause still slides after it`() {
+        startAs("goat")
+        passTime(1000)
+        touchSlide(MotionEvent.ACTION_DOWN)
+        passTime(100)
+        engine.pause()
+        passTime(500)
+        game.resumeRun()
+        passTime(700)
+        assertTrue(engine.phase == Phase.RUNNING && engine.sliding)
+        touchSlide(MotionEvent.ACTION_UP)
+        passTime(32)
+        assertFalse(engine.sliding)
+    }
+
+    @Test fun `the down key slides`() {
+        startAs("goat")
+        passTime(1000)
+        activity.onKeyDown(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+        passTime(700)
+        assertTrue("for as long as it is down", engine.sliding)
+        activity.onKeyUp(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN))
+        passTime(32)
+        assertFalse(engine.sliding)
     }
 }

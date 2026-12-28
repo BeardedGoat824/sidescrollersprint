@@ -13,7 +13,7 @@
     <string name="leaderboard_offline">Can\'t reach the leaderboard</string>
     <string name="about">HOW TO PLAY</string>
     <string name="about_title">HOW TO PLAY</string>
-    <string name="about_text">A quick tap is a hop. Hold on for a big jump. Everything you get past is a point, and a very close call is one more.\n\nThe show has six acts, with something new to dodge in each. Grab the golden tickets and spend them on costumes.\n\nWhen you crash, your stage name and score go to the public leaderboard, so pick a stage name you don\'t mind other people seeing.</string>
+    <string name="about_text">JUMP: a quick tap is a hop. Hold on for a big jump.\n\nSLIDE: a tap gets you under a blade. Hold on to stay low. In mid air, it drops you straight to the ground.\n\nEverything you get past is a point, and a very close call is one more.\n\nThe show has six acts, with something new to dodge in each. Grab the golden tickets and spend them on costumes.\n\nWhen you crash, your stage name and score go to the public leaderboard, so pick a stage name you don\'t mind other people seeing.</string>
     <string name="act">ACT %1$s</string>
     <string name="act_midway">THE MIDWAY</string>
     <string name="act_mirrors">HALL OF MIRRORS</string>
@@ -21,7 +21,7 @@
     <string name="act_strongman">THE STRONGMAN</string>
     <string name="act_big_top">UNDER THE BIG TOP</string>
     <string name="act_ringmaster">THE RINGMASTER</string>
-    <string name="tip_midway">A quick tap is a hop.\nHold on to jump higher.</string>
+    <string name="tip_midway">A quick tap is a hop.\nHold on to jump higher.\nSlide under the blades.</string>
     <string name="tip_mirrors">Seeing double?\nOne big jump over both.</string>
     <string name="tip_ghost_train">Not every box stays shut.\nBe ready to jump high.</string>
     <string name="tip_strongman">He rolls his weights at you.\nThey come in fast.</string>
@@ -29,11 +29,13 @@
     <string name="tip_ringmaster">Everything at once.\nThe rings get smaller.\nNobody leaves.</string>
     <string name="hint_hop">TAP TO HOP</string>
     <string name="hint_hold">HOLD TO JUMP HIGHER</string>
+    <string name="hint_slide">SLIDE UNDER IT</string>
     <string name="near_miss">CLOSE ONE! +1</string>
     <string name="prize">+%1$d TICKETS!</string>
     <string name="new_best">NEW BEST!</string>
     <string name="best">BEST %1$d</string>
     <string name="jump">JUMP</string>
+    <string name="slide">SLIDE</string>
     <string name="reached">MADE IT TO ACT %1$s: %2$s</string>
     <plurals name="tickets_won">
         <item quantity="one">+%1$d TICKET</item>
