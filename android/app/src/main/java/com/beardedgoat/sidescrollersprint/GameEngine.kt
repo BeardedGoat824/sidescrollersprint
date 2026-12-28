@@ -15,8 +15,11 @@ class GameEngine(private val random: Random = Random.Default) {
 
     enum class Phase { IDLE, RUNNING, PAUSED, GAME_OVER }
 
-    /** Something to dodge. [x] is its left edge. What parts of it are solid is up to [distance]. */
-    class Obstacle(val kind: Kind, var x: Float, val w: Float, val fullHeight: Float, val colorIndex: Int) {
+    /**
+     * Something to dodge. [x] is its left edge. What parts of it are solid is up to [distance].
+     * [size] is how many times its normal size it is; only a [Kind.HOOP] has more than one.
+     */
+    class Obstacle(val kind: Kind, var x: Float, val w: Float, val fullHeight: Float, val colorIndex: Int, val size: Float = 1f) {
         var passed = false
 
         /** How near the goat has come to it so far, for [Kind.near]. */
@@ -302,13 +305,13 @@ class GameEngine(private val random: Random = Random.Default) {
             Kind.CLOWN -> obstacles += Obstacle(kind, width, between(34f, 46f), between(68f, 80f), color)
             Kind.JACK -> obstacles += Obstacle(kind, width, 40f, 80f, color)
             Kind.TRAPEZE -> obstacles += Obstacle(kind, width + SWING, 44f, 0f, color)
-            Kind.HOOP -> obstacles += Obstacle(kind, width, 26f, HOOP_BOTTOM, color)
+            Kind.HOOP -> obstacles += Obstacle(kind, width, 26f, HOOP_BOTTOM, color, act.rings)
             Kind.WEIGHT -> obstacles += Obstacle(kind, width, 52f, 52f, color)
         }
         if (random.nextFloat() < TICKET_CHANCE) {
             val rise = when (kind) {
                 Kind.TRAPEZE -> 0f // on the ground, under it
-                Kind.HOOP -> 58f // in the middle of the ring
+                Kind.HOOP -> 58 * act.rings // in the middle of the ring
                 Kind.BOX -> between(70f, 110f)
                 else -> 108f
             }
@@ -357,9 +360,10 @@ class GameEngine(private val random: Random = Random.Default) {
     private fun distance(o: Obstacle): Float = when (o.kind) {
         Kind.WEIGHT -> max(0f, hypot(o.middle - playerX, floorY - o.h / 2 - playerY) - o.h / 2)
         Kind.TRAPEZE -> toBlock(o.x + o.swing, o.w, -1000f, floorY - TRAPEZE_BOTTOM)
+        // A big one is only higher, so that a hop clears its bottom as easily.
         Kind.HOOP -> min(
             toBlock(o.x, o.w, floorY - HOOP_BOTTOM, floorY),
-            toBlock(o.x, o.w, -1000f, floorY - HOOP_TOP),
+            toBlock(o.x, o.w, -1000f, floorY - HOOP_TOP * o.size),
         )
         else -> toBlock(o.x, o.w, floorY - o.h, floorY)
     }
