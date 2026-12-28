@@ -318,6 +318,20 @@ const hoop = near => {
     return stand + ring(20, 71, INK, 11) + ring(20, 71, near ? '#d3182f' : '#7a0d1c', 7) + ring(20, 71, GOLD, 7, 'stroke-dasharray="9 13"') + fires + (near ? flame(40, 42, 0.62) : '');
 };
 
+/** 110 x 150, on the end of a pole. Goats slide under it. */
+const blade = () => {
+    const steel = 'M55,46 C50,66 34,74 2,58 C4,104 26,143 55,148 C84,143 106,104 108,58 C76,74 60,66 55,46 Z';
+    const blood = 'M10,96 C14,104 17,101 20,107 C22,114 25,108 28,113 C30,124 34,117 38,121 C40,133 45,125 49,126 C52,139 57,127 61,126 C65,131 69,123 73,120 C76,126 80,116 83,111 C87,114 91,105 94,102 C97,103 99,98 101,94 L108,150 H2 Z';
+    return `<defs><linearGradient id="steel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3fbff"/><stop offset=".45" stop-color="#8fa3b8"/><stop offset="1" stop-color="#3b4458"/></linearGradient><clipPath id="edge"><path d="${steel}"/></clipPath></defs>
+      <path d="M49,0 H61 V60 H49 Z" fill="#4a3b2a" stroke="${INK}" stroke-width="2.4"/><path d="M52,0 V56" stroke="#a07a48" stroke-width="2.4"/>${[8, 28].map(y => `<path d="M47,${y} h16 v7 h-16 Z" fill="${GOLD}" stroke="${INK}" stroke-width="2"/>`).join('')}
+      <path d="${steel}" fill="url(#steel)"/>
+      <g clip-path="url(#edge)"><path d="M2,58 C4,104 26,143 55,148 C84,143 106,104 108,58" fill="none" stroke="#f6fdff" stroke-width="16"/><path d="${blood}" fill="${RED}"/><path d="M14,110 C24,130 38,140 55,143" fill="none" stroke="#ff8a8a" stroke-width="2" stroke-linecap="round"/></g>
+      <path d="${steel}" fill="none" stroke="${INK}" stroke-width="3.4" stroke-linejoin="round"/>
+      <path d="M30,78 L51,88 C47,97 34,94 30,78 Z M80,78 L59,88 C63,97 76,94 80,78 Z" fill="${INK}"/><circle cx="42" cy="88" r="2.4" fill="${RED}"/><circle cx="68" cy="88" r="2.4" fill="${RED}"/>
+      <path d="M30,97 C42,107 68,107 80,97 C76,114 66,120 55,120 C44,120 34,114 30,97 Z" fill="${INK}"/><path d="M33.5,101 l4.5,6.4 l4,-3.4 l4.4,6.6 l4.4,-5 l4.2,5.6 l4.2,-5.6 l4.4,5 l4.4,-6.6 l4,3.4 l4.5,-6.4 C65,107.6 45,107.6 33.5,101 Z" fill="#fff6d8"/>
+      <path d="M43,42 H67 L70,56 L55,66 L40,56 Z" fill="${BLOOD}" stroke="${INK}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="55" cy="52" r="4.6" fill="${GOLD}" stroke="${INK}" stroke-width="1.8"/>`;
+};
+
 const weight = () => // 52 x 52, rolling
     `<defs><radialGradient id="iron" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#8b8494"/><stop offset=".5" stop-color="#3a3440"/><stop offset="1" stop-color="#141017"/></radialGradient></defs>
      <circle cx="26" cy="26" r="25" fill="url(#iron)" stroke="${INK}" stroke-width="1.6"/><circle cx="26" cy="26" r="19.5" fill="none" stroke="#1b161f" stroke-width="2"/><circle cx="26" cy="26" r="18.4" fill="none" stroke="#7a7284" stroke-width=".8"/>
@@ -384,7 +398,7 @@ function legPoints(hip, thigh, knee) {
 function leg(hip, [thigh, knee], near) {
     const { k, a, angle } = legPoints(hip, thigh, knee);
     const cuff = go(k, angle, 9), pale = near ? BONE : '#a8987f', side = (q, along) => go(q, along + 90, 2.6);
-    const tilt = Math.max(-70, Math.min(25, angle * 0.9));
+    const tilt = angle > 70 ? angle : Math.max(-70, Math.min(25, angle * 0.9)); // toes up when the leg points ahead
     return limb([k, a], 7, pale) + limb([hip, k, cuff], 12, LOOK.trousers[near ? 0 : 1]) +
         line([side(hip, thigh), side(k, (thigh + angle) / 2), side(cuff, angle)], 2.6, LOOK.stripe[near ? 0 : 1]) +
         `<g transform="translate(${pt(a)}) rotate(${-tilt})"><path d="M-6,-3 L6,-3 L12,8 L2,8 L1,4 L-1,8 L-7,8 Z" fill="${near ? '#4a2a2a' : '#2f1a1c'}" stroke="${INK}" stroke-width="2.5" stroke-linejoin="round"/></g>`;
@@ -459,16 +473,19 @@ function extra([nx, ny], [hx, hy]) {
     }
 }
 
-function goat({ near, far, nearArm, farArm, lift, wind, lean = 10, tilt = 4 }) {
+/** [back] is how far it lies back, in degrees. Then it sits on the floor, with its legs ahead. */
+function goat({ near, far, nearArm, farArm, lift = 0, wind, lean = 10, tilt = 4, back = 0 }) {
     const lowest = Math.max(...[near, far].map(([t, k]) => legPoints([62, 0], t, k).a[1] + 8));
-    const hip = [62, FLOOR - lift - lowest], neck = go(hip, 180 - lean, 36), shoulder = go(hip, 180 - lean, 30);
+    const hip = back ? [92, FLOOR - 13] : [62, FLOOR - lift - lowest], neck = go(hip, 180 - lean, 36), shoulder = go(hip, 180 - lean, 30);
     const [hx, hy] = hip, [nx, ny] = neck;
     const tails = d => `<path d="M${hx - 9},${hy - 8} C${hx - 16},${hy + 2} ${hx - 24 - d},${hy + 8} ${hx - 36 - d},${hy + 14 - d * 0.6} L${hx - 25 - d},${hy + 18 - d * 0.4} L${hx - 24 - d * 0.7},${hy + 25 - d * 0.5} C${hx - 10},${hy + 20} ${hx},${hy + 12} ${hx + 4},${hy} Z" fill="${d > 9 ? mix(LOOK.coat) : LOOK.coat[1]}" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>`;
-    return arm(shoulder, ...farArm, false) + leg([hx + 2, hy], far, false) + tails(wind * 0.5) + leg([hx - 1, hy], near, true) + tails(wind) +
+    const body = part => back ? `<g transform="rotate(${-back} ${pt(hip)})">${part}</g>` : part;
+    const drag = part => back ? `<g transform="rotate(26 ${pt(hip)})">${part}</g>` : part;
+    return body(arm(shoulder, ...farArm, false)) + leg([hx + 2, hy], far, false) + drag(tails(wind * 0.5)) + leg([hx - 1, hy], near, true) + drag(tails(wind)) + body(
         `<path d="M${hx - 11},${hy + 3} L${nx - 13},${ny + 5} C${nx - 8},${ny - 5} ${nx + 9},${ny - 5} ${nx + 13},${ny + 6} L${hx + 12},${hy + 3} Z" fill="url(#coat)" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>` +
         `<path d="M${nx + 4},${ny + 1} L${hx + 4},${hy + 1} L${hx + 11},${hy + 1} L${nx + 12},${ny + 5} Z" fill="#fff6e0"/><path d="M${nx + 4},${ny + 1} L${hx + 4},${hy + 1}" stroke="${LOOK.trim}" stroke-width="2.6"/>` + extra(neck, hip) +
         times(3, i => `<circle cx="${nx + 9.5 - i * 1.6}" cy="${ny + 13 + i * 8}" r="1.7" fill="${INK}"/>`) +
-        `<g transform="translate(${nx + 9},${ny - 13})">${head(wind, tilt)}</g>` + arm([shoulder[0] - 2, shoulder[1] + 1], ...nearArm, true);
+        `<g transform="translate(${nx + 9},${ny - 13})">${head(wind, tilt)}</g>` + arm([shoulder[0] - 2, shoulder[1] + 1], ...nearArm, true));
 }
 
 const running = i => {
@@ -476,6 +493,8 @@ const running = i => {
     return goat({ near: STRIDE[i], far: STRIDE[(i + 4) % 8], nearArm: [-12 - 42 * swing, 88], farArm: [-12 + 42 * swing, 88], lift: LIFT[i], wind: 10 + 3 * bounce, tilt: 4 + 2 * bounce });
 };
 const jumping = () => goat({ near: [66, 92], far: [-14, 74], nearArm: [-70, 70], farArm: [78, 62], lift: 7, wind: 3, lean: 16, tilt: -8 });
+/** A little smaller, or the horns would not fit. */
+const sliding = () => `<g transform="translate(5.5 ${FLOOR * 0.08}) scale(.92)">${goat({ near: [86, 4], far: [118, 62], nearArm: [-116, -34], farArm: [42, 46], wind: 0, lean: 0, tilt: 26, back: 70 })}</g>`;
 
 // ---- The sign on the menu ----
 
@@ -496,7 +515,7 @@ function sign() { // 720 x 400
 
 const svg = (w, h, scale, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w * scale}" height="${h * scale}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
 /** All the goat's pictures side by side, in one costume. */
-const strip = () => goatDefs() + [...Array(8).keys()].map(running).concat(jumping()).map((f, i) => `<svg x="${i * W}" width="${W}" height="${H}">${f}</svg>`).join('');
+const strip = () => goatDefs() + [...Array(8).keys()].map(running).concat(jumping(), sliding()).map((f, i) => `<svg x="${i * W}" width="${W}" height="${H}">${f}</svg>`).join('');
 
 const PICTURES = {
     sky: svg(1024, 1024, 1, sky()),
@@ -537,6 +556,7 @@ const PICTURES = {
     jack_box: svg(48, 46, 6, crank()),
     jack: svg(40, 48, 6, spring()),
     trapeze: svg(60, 130, 4, acrobat()),
+    blade: svg(110, 150, 4, blade()),
     hoop_far: svg(80, 200, 4, hoop(false)),
     hoop_near: svg(80, 200, 4, hoop(true)),
     weight: svg(52, 52, 5, weight()),
@@ -545,7 +565,7 @@ const PICTURES = {
     curtain: svg(300, 600, 1.5, curtain()),
     ...Object.fromEntries(Object.entries(COSTUMES).flatMap(([name, look]) => {
         LOOK = look;
-        return [[name, svg(W * 9, H, 2, strip())], [name.replace('goat', 'goat_menu'), svg(W, H, 3, goatDefs() + jumping())]];
+        return [[name, svg(W * 10, H, 2, strip())], [name.replace('goat', 'goat_menu'), svg(W, H, 3, goatDefs() + jumping())]];
     })),
     logo: svg(720, 400, 1.5, sign()),
 };
@@ -555,7 +575,7 @@ const PICTURES = {
     const browser = await chromium.launch();
     const jobs = Object.entries(PICTURES).filter(([name]) => !only.length || only.includes(name));
     await Promise.all([1, 2, 3, 4].map(async () => {
-        const page = await browser.newPage({ viewport: { width: 2800, height: 1300 } });
+        const page = await browser.newPage({ viewport: { width: 3000, height: 1300 } });
         for (let job; (job = jobs.shift());) {
             const [name, picture] = job;
             await page.setContent(`<style>@font-face{font-family:Rye;src:url(data:font/ttf;base64,${FONT})}body{margin:0}</style>${picture.replace('<svg', '<svg id="all" style="display:block"')}`);

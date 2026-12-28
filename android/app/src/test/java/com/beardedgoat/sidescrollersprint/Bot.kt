@@ -4,9 +4,17 @@ import com.beardedgoat.sidescrollersprint.GameEngine.Companion.WEIGHT_PACE
 import com.beardedgoat.sidescrollersprint.GameEngine.Obstacle
 
 /** Plays like a decent person who knows every obstacle. Call [play] before each frame. */
-class Bot(private val engine: GameEngine, private val press: () -> Unit = engine::jump, private val letGo: () -> Unit = engine::release) {
+class Bot(
+    private val engine: GameEngine,
+    private val press: () -> Unit = engine::jump,
+    private val letGo: () -> Unit = engine::release,
+    private val slide: () -> Unit = {
+        engine.slide()
+        engine.standUp()
+    },
+) {
 
-    /** Seconds by which every jump is late, to see how forgiving the game is. */
+    /** Seconds by which every jump and slide is late, to see how forgiving the game is. */
     var late = 0f
 
     fun play() {
@@ -14,6 +22,7 @@ class Bot(private val engine: GameEngine, private val press: () -> Unit = engine
         val next = engine.obstacles.firstOrNull { !it.passed && it.middle > engine.playerX - 20 } ?: return
         when (next.kind) {
             Kind.TRAPEZE -> {}
+            Kind.BLADE -> if (!engine.sliding && seconds(next.middle, 1f) < 0.28f - late) slide()
             Kind.BOX -> twinOf(next).let { twin ->
                 if (twin == null) hop(next) else if (seconds((next.middle + twin.middle) / 2, 1f) < 0.4f - late) press()
             }

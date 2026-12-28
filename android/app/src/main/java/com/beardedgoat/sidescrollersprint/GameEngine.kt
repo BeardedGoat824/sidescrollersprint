@@ -1,5 +1,6 @@
 package com.beardedgoat.sidescrollersprint
 
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -33,8 +34,8 @@ class GameEngine(private val random: Random = Random.Default) {
 
         val h get() = if (kind == Kind.JACK) JACK_SHUT + (fullHeight - JACK_SHUT) * popped else fullHeight
 
-        /** Where a [Kind.TRAPEZE] has swung to, sideways. */
-        val swing get() = if (kind == Kind.TRAPEZE) SWING * sin(age * 3.2f + colorIndex) else 0f
+        /** Where a [Kind.TRAPEZE] or a [Kind.BLADE] has swung to, sideways. */
+        val swing get() = if (kind == Kind.TRAPEZE || kind == Kind.BLADE) SWING * sin(age * 3.2f + colorIndex) else 0f
         val middle get() = x + w / 2
     }
 
@@ -46,6 +47,7 @@ class GameEngine(private val random: Random = Random.Default) {
     }
 
     var onJump: () -> Unit = {}
+    var onSlide: () -> Unit = {}
     var onTicket: () -> Unit = {}
     var onNearMiss: () -> Unit = {}
     var onAct: (Act) -> Unit = {}
@@ -90,6 +92,10 @@ class GameEngine(private val random: Random = Random.Default) {
     var grounded = false
         private set
 
+    /** Is the goat on its back, low enough to get under a [Kind.BLADE]? Only ever on the ground. */
+    var sliding = false
+        private set
+
     val obstacles = ArrayList<Obstacle>()
     val ticketsInSight = ArrayList<Ticket>()
     val particles = ArrayList<Particle>()
@@ -101,6 +107,9 @@ class GameEngine(private val random: Random = Random.Default) {
     /** Has nothing turned up in this act yet? */
     private var opening = true
 
+    /** Has this run had a [Kind.BLADE] yet? */
+    private var metBlade = false
+
     /** Is the finger down? Letting go early makes a jump a hop. */
     private var holding = false
     private var jumping = false
@@ -108,6 +117,13 @@ class GameEngine(private val random: Random = Random.Default) {
 
     /** Seconds for which a tap just before landing still counts. */
     private var earlyTap = 0f
+
+    /** Is the slide button down? Letting go ends a slide, but not at once. */
+    private var stayingLow = false
+    private var slideTime = 0f
+
+    /** On its way down to slide as soon as it lands. */
+    private var diving = false
 
     fun resize(width: Float, floorY: Float, playerX: Float) {
         this.width = width
@@ -131,9 +147,13 @@ class GameEngine(private val random: Random = Random.Default) {
         jumping = false
         holding = false
         earlyTap = 0f
+        sliding = false
+        stayingLow = false
+        diving = false
         trailTimer = 0f
         spawnTimer = 0f
         opening = true
+        metBlade = act != Act.MIDWAY
         // Narrow screens hold the first block back, so it never arrives sooner than on wide ones.
         nextSpawnTime = max(0f, FIRST_BLOCK - (width - playerX) / START_SPEED)
         phase = Phase.RUNNING
@@ -150,6 +170,9 @@ class GameEngine(private val random: Random = Random.Default) {
         if (phase != Phase.RUNNING) return
         phase = Phase.PAUSED
         holding = false
+        // The finger may be gone after a pause, so the slide gets some time to finish under a blade.
+        stayingLow = false
+        slideTime = 0f
     }
 
     fun resume() {
@@ -174,9 +197,38 @@ class GameEngine(private val random: Random = Random.Default) {
         holding = false
     }
 
+    /** Finger down on slide. The goat stays low until [standUp]. In mid air it dives to the ground first. */
+    fun slide() {
+        if (phase != Phase.RUNNING) return
+        stayingLow = true
+        earlyTap = 0f
+        if (grounded) {
+            lieDown()
+        } else {
+            diving = true
+            jumping = false
+            velocityY = max(velocityY, DIVE_SPEED)
+        }
+    }
+
+    /** Finger up: the goat gets up, unless it has only just gone down. */
+    fun standUp() {
+        stayingLow = false
+    }
+
+    private fun lieDown() {
+        sliding = true
+        diving = false
+        slideTime = 0f
+        burst(playerX + 25, floorY - 4, 8, BONE)
+        onSlide()
+    }
+
     private fun takeOff() {
         velocityY = -JUMP_FORCE
         grounded = false
+        sliding = false
+        diving = false
         jumping = true
         airTime = 0f
         earlyTap = 0f
@@ -232,6 +284,7 @@ class GameEngine(private val random: Random = Random.Default) {
         trailTimer += dt
         if (trailTimer > 0.05f) {
             burst(playerX - 10, playerY + 10, 1, POISON)
+            if (sliding) burst(playerX + 30, floorY - 3, 2, EMBER) // sparks from the hooves
             trailTimer = 0f
         }
 
@@ -242,7 +295,12 @@ class GameEngine(private val random: Random = Random.Default) {
             if (!grounded) burst(playerX, playerY + PLAYER_RADIUS, 5, BONE)
             grounded = true
             jumping = false
-            if (earlyTap > 0) takeOff()
+            slideTime += dt
+            when {
+                earlyTap > 0 -> takeOff()
+                !sliding -> if (diving || stayingLow) lieDown()
+                !stayingLow && slideTime >= SHORTEST_SLIDE -> sliding = false
+            }
         } else {
             grounded = false
         }
@@ -280,6 +338,8 @@ class GameEngine(private val random: Random = Random.Default) {
     private fun pickKind(): Kind {
         // Every act opens with what is new in it. The first one is only boxes for a while, to find your feet.
         if (opening || score < WARM_UP) return act.kinds.first().also { opening = false }
+        // Learn to jump first, and then to slide.
+        if (!metBlade) return if (score >= FIRST_BLADE) Kind.BLADE.also { metBlade = true } else (act.kinds.toList() - Kind.BLADE).random(random)
         return act.kinds[random.nextInt(act.kinds.size)]
     }
 
@@ -305,12 +365,14 @@ class GameEngine(private val random: Random = Random.Default) {
             Kind.CLOWN -> obstacles += Obstacle(kind, width, between(34f, 46f), between(68f, 80f), color)
             Kind.JACK -> obstacles += Obstacle(kind, width, 40f, 80f, color)
             Kind.TRAPEZE -> obstacles += Obstacle(kind, width + SWING, 44f, 0f, color)
+            Kind.BLADE -> obstacles += Obstacle(kind, width + SWING, 52f, 0f, color)
             Kind.HOOP -> obstacles += Obstacle(kind, width, 26f, HOOP_BOTTOM, color, act.rings)
             Kind.WEIGHT -> obstacles += Obstacle(kind, width, 52f, 52f, color)
         }
         if (random.nextFloat() < TICKET_CHANCE) {
             val rise = when (kind) {
                 Kind.TRAPEZE -> 0f // on the ground, under it
+                Kind.BLADE -> -14f // even lower
                 Kind.HOOP -> 58 * act.rings // in the middle of the ring
                 Kind.BOX -> between(70f, 110f)
                 else -> 108f
@@ -336,7 +398,7 @@ class GameEngine(private val random: Random = Random.Default) {
             o.x -= speed * dt * if (o.kind == Kind.WEIGHT) WEIGHT_PACE else 1f
             if (o.kind == Kind.JACK && (o.middle - playerX) / speed < JACK_WARNING) o.popped = min(1f, o.popped + dt / JACK_TIME)
 
-            o.closest = min(o.closest, distance(o) - HIT_RADIUS)
+            o.closest = min(o.closest, distance(o) - hitRadius)
             if (o.closest <= 0) return true
             if (!o.passed && o.x + o.w + o.swing < playerX - PLAYER_RADIUS) {
                 o.passed = true
@@ -353,12 +415,19 @@ class GameEngine(private val random: Random = Random.Default) {
         return false
     }
 
-    /**
-     * From the middle of the goat to the nearest solid part of [o]. The goat is a circle of
-     * [HIT_RADIUS], a little smaller than it looks, so near misses are forgiven.
-     */
+    // The goat is a circle, a little smaller than it looks, so near misses are forgiven. While it
+    // slides the circle is smaller, close to the ground and stretched to both sides by [reach].
+    private val hitRadius get() = if (sliding) SLIDE_RADIUS else HIT_RADIUS
+    private val hitY get() = if (sliding) floorY - SLIDE_RISE else playerY
+    private val reach get() = if (sliding) SLIDE_REACH else 0f
+
+    /** From the middle of that circle to the nearest solid part of [o]. */
     private fun distance(o: Obstacle): Float = when (o.kind) {
-        Kind.WEIGHT -> max(0f, hypot(o.middle - playerX, floorY - o.h / 2 - playerY) - o.h / 2)
+        Kind.WEIGHT -> max(0f, hypot(max(0f, abs(o.middle - playerX) - reach), floorY - o.h / 2 - hitY) - o.h / 2)
+        Kind.BLADE -> min(
+            toBlock(o.x + o.swing, o.w, floorY - BLADE_TOP, floorY - BLADE_BOTTOM),
+            toBlock(o.middle + o.swing - POLE / 2, POLE, -1000f, floorY - BLADE_TOP),
+        )
         Kind.TRAPEZE -> toBlock(o.x + o.swing, o.w, -1000f, floorY - TRAPEZE_BOTTOM)
         // A big one is only higher, so that a hop clears its bottom as easily.
         Kind.HOOP -> min(
@@ -369,8 +438,8 @@ class GameEngine(private val random: Random = Random.Default) {
     }
 
     private fun toBlock(x: Float, w: Float, top: Float, bottom: Float) = hypot(
-        max(0f, max(x - playerX, playerX - x - w)),
-        max(0f, max(top - playerY, playerY - bottom)),
+        max(0f, max(x - playerX, playerX - x - w) - reach),
+        max(0f, max(top - hitY, hitY - bottom)),
     )
 
     private fun updateTickets(dt: Float) {
@@ -426,6 +495,12 @@ class GameEngine(private val random: Random = Random.Default) {
         const val SHORTEST_HOLD = 0.09f
         const val EARLY_TAP = 0.12f
 
+        /** A tap on slide keeps the goat down for this long, enough to get under a blade. */
+        const val SHORTEST_SLIDE = 0.55f
+
+        /** From the top of a jump to the ground in about a tenth of a second. */
+        const val DIVE_SPEED = 1000f
+
         const val START_SPEED = 350f
         const val MAX_SPEED = 1000f
         const val SPEED_INCREASE = 15f
@@ -442,6 +517,9 @@ class GameEngine(private val random: Random = Random.Default) {
         /** Only boxes up to this score. */
         const val WARM_UP = 3
 
+        /** The first blade comes at this score. */
+        const val FIRST_BLADE = 10
+
         /** Time to change the scenery between two acts, before the next obstacle appears. */
         const val CHANGE_TIME = 2.1f
 
@@ -456,6 +534,11 @@ class GameEngine(private val random: Random = Random.Default) {
         const val JACK_TIME = 0.12f
         const val SWING = 20f
         const val TRAPEZE_BOTTOM = 104f
+        const val BLADE_BOTTOM = 48f
+        const val BLADE_TOP = 132f
+
+        /** How thick the pole is that a blade hangs from. */
+        const val POLE = 12f
         const val HOOP_BOTTOM = 32f
         const val HOOP_TOP = 162f
 
@@ -469,6 +552,9 @@ class GameEngine(private val random: Random = Random.Default) {
 
         const val PLAYER_RADIUS = 35f
         const val HIT_RADIUS = 25f
+        const val SLIDE_RADIUS = 13f
+        const val SLIDE_RISE = 17f
+        const val SLIDE_REACH = 14f
         const val DROP_HEIGHT = 200f
 
         const val MAX_STEP = 0.05f
@@ -480,6 +566,9 @@ class GameEngine(private val random: Random = Random.Default) {
         const val BONE = 0xFFF4E7CB.toInt()
         const val EMBER = 0xFFFF7A1A.toInt()
         const val VIOLET = 0xFFC45CFF.toInt()
+
+        /** The colour of sliding: the button, and what to slide under. */
+        const val ICE = 0xFF7FE9FF.toInt()
 
         /** Not green: that is the goat's colour. */
         val OBSTACLE_COLORS = intArrayOf(BLOOD, EMBER, GOLD, VIOLET)

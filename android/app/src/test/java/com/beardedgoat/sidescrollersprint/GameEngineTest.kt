@@ -228,6 +228,96 @@ class GameEngineTest {
         }
     }
 
+    @Test fun `a tap on slide is a short slide and holding it stays low`() {
+        for ((hold, still) in listOf(0f to false, 1.2f to true)) {
+            engine.start()
+            run(1f)
+            engine.slide()
+            if (hold == 0f) engine.standUp()
+            assertTrue(engine.sliding)
+            run(GameEngine.SHORTEST_SLIDE - 0.05f)
+            assertTrue("long enough for a blade", engine.sliding)
+            run(0.1f)
+            assertEquals(still, engine.sliding)
+            engine.standUp()
+            run(0.05f)
+            assertFalse("gets up when the finger does", engine.sliding)
+        }
+    }
+
+    @Test fun `slide in mid air dives to the ground, and a jump ends a slide`() {
+        engine.start()
+        run(1f)
+        engine.jump()
+        run(0.4f)
+        assertEquals("at the top", 120f, ground - engine.playerY, 3f)
+        engine.slide()
+        engine.standUp()
+        assertFalse("not while it is in the air", engine.sliding)
+        run(0.15f)
+        assertTrue(engine.grounded && engine.sliding)
+        engine.jump()
+        engine.update(1f / 60)
+        assertFalse(engine.grounded || engine.sliding)
+        run(1f)
+        assertFalse("back on its feet", engine.sliding)
+    }
+
+    /** Up to the first blade, then [act] in every frame with the seconds until the blade is over the goat. */
+    private fun meetBlade(seed: Int, act: GameEngine.(Float) -> Unit): GameEngine {
+        val engine = phone(seed)
+        val bot = Bot(engine)
+        engine.start()
+        while (engine.obstacles.singleOrNull { !it.passed }?.kind != Kind.BLADE) {
+            bot.play()
+            engine.update(1f / 60)
+        }
+        val blade = engine.obstacles.single { !it.passed }
+        while (!blade.passed && engine.phase == Phase.RUNNING) {
+            engine.act((blade.middle - engine.playerX) / engine.speed)
+            engine.update(1f / 60)
+        }
+        return engine
+    }
+
+    @Test fun `only a slide gets past a blade`() {
+        for (seed in 1..10) {
+            assertEquals("running", Phase.GAME_OVER, meetBlade(seed) {}.phase)
+            for (early in 1..12) {
+                assertEquals("full jump", Phase.GAME_OVER, meetBlade(seed) { if (it < early * 0.05f) jump() }.phase)
+                assertEquals("hop", Phase.GAME_OVER, meetBlade(seed) { if (it < early * 0.05f) jump().also { release() } }.phase)
+            }
+            assertEquals("tap", Phase.RUNNING, meetBlade(seed) { if (it < 0.3f && !sliding) slide().also { standUp() } }.phase)
+            assertEquals("hold", Phase.RUNNING, meetBlade(seed) { if (it < 0.9f && !sliding) slide() }.phase)
+        }
+    }
+
+    @Test fun `a pause under a blade is not a crash`() {
+        for (seed in 1..10) {
+            var paused = false
+            val engine = meetBlade(seed) {
+                if (it < 0.8f && !sliding && !paused) slide()
+                if (it < 0.12f && !paused) {
+                    paused = true
+                    pause()
+                    standUp() // the finger comes up to press resume
+                    resume()
+                }
+            }
+            assertTrue(paused)
+            assertEquals("seed $seed", Phase.RUNNING, engine.phase)
+        }
+    }
+
+    @Test fun `the first blade comes once you can jump, but still in the first act`() {
+        for (seed in 1..40) {
+            val engine = phone(seed)
+            var first = -1
+            play(engine, goal = Act.MIRRORS.from) { if (first < 0 && engine.obstacles.any { it.kind == Kind.BLADE }) first = engine.score }
+            assertTrue("seed $seed: at $first", first in GameEngine.FIRST_BLADE..GameEngine.FIRST_BLADE + 4)
+        }
+    }
+
     @Test fun `the rings start big and are small in the last act`() {
         val sizes = mutableMapOf<Act, MutableSet<Float>>()
         for (seed in 1..10) phone(seed).let { engine ->

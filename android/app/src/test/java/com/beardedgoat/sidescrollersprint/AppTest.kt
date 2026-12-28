@@ -54,10 +54,12 @@ abstract class AppTest {
         MainActivity.leaderboards = { Leaderboard(Account({ "key" }, {}, "$address/signUp", "$address/token"), address) }
     }
 
-    protected fun touch(action: Int) {
+    protected fun touch(action: Int, x: Float = 400f, y: Float = 900f) {
         val now = SystemClock.uptimeMillis()
-        game.dispatchTouchEvent(MotionEvent.obtain(now, now, action, 400f, 900f, 0))
+        game.dispatchTouchEvent(MotionEvent.obtain(now, now, action, x, y, 0))
     }
+
+    protected fun touchSlide(action: Int) = touch(action, game.width * 0.25f, game.height * 0.88f)
 
     protected fun tap() {
         touch(MotionEvent.ACTION_DOWN)
@@ -69,7 +71,11 @@ abstract class AppTest {
         val bot = Bot(engine, press = {
             touch(MotionEvent.ACTION_UP)
             touch(MotionEvent.ACTION_DOWN)
-        }, letGo = { touch(MotionEvent.ACTION_UP) })
+        }, letGo = { touch(MotionEvent.ACTION_UP) }, slide = {
+            touch(MotionEvent.ACTION_UP)
+            touchSlide(MotionEvent.ACTION_DOWN)
+            touchSlide(MotionEvent.ACTION_UP)
+        })
         while (engine.phase == Phase.RUNNING && !enough()) {
             bot.play()
             passTime(16)

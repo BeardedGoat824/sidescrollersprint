@@ -85,6 +85,7 @@ class Scenery(
     val jackBox = onlyFor(Kind.JACK) { withGlow(R.drawable.jack_box, JACK_BOX_WIDTH, GameEngine.JACK_SHUT, GameEngine.VIOLET) }
     val jack = onlyFor(Kind.JACK) { withGlow(R.drawable.jack, BLOCK_WIDTH, JACK_HEIGHT, GameEngine.VIOLET) }
     val trapeze = onlyFor(Kind.TRAPEZE) { withGlow(R.drawable.trapeze, TRAPEZE_WIDTH, TRAPEZE_HEIGHT, GameEngine.BLOOD) }
+    val blade = onlyFor(Kind.BLADE) { withGlow(R.drawable.blade, BLADE_WIDTH, BLADE_HEIGHT, GameEngine.ICE) }
     val hoopFar = onlyFor(Kind.HOOP) { withGlow(R.drawable.hoop_far, HOOP_WIDTH * act.rings, HOOP_HEIGHT * act.rings, EMBER) }
     val hoopNear = onlyFor(Kind.HOOP) { withGlow(R.drawable.hoop_near, HOOP_WIDTH * act.rings, HOOP_HEIGHT * act.rings, EMBER) }
     val weight = onlyFor(Kind.WEIGHT) { withGlow(R.drawable.weight, WEIGHT_SIZE, WEIGHT_SIZE, EMBER) }
@@ -154,6 +155,9 @@ class Scenery(
         const val GOAT_WIDTH = 84f
         const val GOAT_HEIGHT = GOAT_WIDTH * 170 / 150
         const val GOAT_STEPS = 8
+        const val GOAT_JUMPS = GOAT_STEPS
+        const val GOAT_SLIDES = GOAT_STEPS + 1
+        const val GOAT_PICTURES = GOAT_STEPS + 2
 
         /** How far the goat gets with one round of steps. The scenery's scroll has to be a multiple. */
         const val GOAT_STRIDE = 160f
@@ -172,6 +176,8 @@ class Scenery(
 
         /** Where the bar is in the trapeze picture. */
         const val TRAPEZE_BAR = 24f
+        const val BLADE_WIDTH = 110f
+        const val BLADE_HEIGHT = 150f
         const val HOOP_WIDTH = 80f
         const val HOOP_HEIGHT = 200f
         const val WEIGHT_SIZE = 52f
@@ -190,7 +196,7 @@ class Cast(resources: Resources, scale: Float, costume: Costume) : Painter(resou
     val curtain = picture(R.drawable.curtain)
     val ticket = withGlow(R.drawable.ticket, Scenery.TICKET_WIDTH, Scenery.TICKET_HEIGHT, GOLD)
 
-    /** The goat's running steps, and then its jump. */
+    /** The goat's running steps, then its jump and its slide. */
     var goat = dress(costume)
         private set
 
@@ -199,8 +205,8 @@ class Cast(resources: Resources, scale: Float, costume: Costume) : Painter(resou
     }
 
     private fun dress(costume: Costume) = picture(costume.sheet).let { sheet ->
-        val w = sheet.width / (Scenery.GOAT_STEPS + 1)
-        List(Scenery.GOAT_STEPS + 1) {
+        val w = sheet.width / Scenery.GOAT_PICTURES
+        List(Scenery.GOAT_PICTURES) {
             withGlow(sheet, Rect(it * w, 0, (it + 1) * w, sheet.height), Scenery.GOAT_WIDTH, Scenery.GOAT_HEIGHT, intArrayOf(POISON)).single()
         }
     }

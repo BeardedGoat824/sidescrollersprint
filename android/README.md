@@ -10,12 +10,15 @@ coming, the same as on the web.
 
 ## The show
 
-A tap is a hop, holding on is a full jump. The game has six acts. Each has its own scenery, song
-and things to dodge, and starts at a certain score:
+There are two buttons. JUMP: a tap is a hop, holding on is a full jump. SLIDE: a tap is a short
+slide, holding on stays low, and in mid air it dives to the ground.
+
+The game has six acts. Each has its own scenery, song and things to dodge, and starts at a certain
+score:
 
 | Act | From | New |
 | --- | --- | --- |
-| I: The Midway | 0 | Boxes to hop over, clowns that need a full jump |
+| I: The Midway | 0 | Boxes to hop over, clowns that need a full jump, and from 10 points on blades to slide under |
 | II: Hall of Mirrors | 25 | Two boxes at once |
 | III: Ghost Train | 50 | Boxes with a clown that pops up late |
 | IV: The Strongman | 75 | Nothing but his weights, which roll in fast. 10 tickets for getting past him |
@@ -28,7 +31,7 @@ Getting past something is a point, and a very close call is one more. Golden tic
 
 | File | What it does |
 | --- | --- |
-| `GameEngine.kt` | The rules: gravity, jumping, obstacles, tickets, crashes, score. |
+| `GameEngine.kt` | The rules: gravity, jumping, sliding, obstacles, tickets, crashes, score. |
 | `Act.kt` | The acts: when they start and what is in them. |
 | `Look.kt` | How each act looks, and the costumes with their prices. |
 | `GameView.kt` | Draws everything and runs the game once per screen refresh. |
