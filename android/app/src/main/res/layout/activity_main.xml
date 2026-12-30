@@ -18,8 +18,8 @@
         android:clickable="true"
         android:visibility="gone">
 
-        <LinearLayout
-            android:layout_width="@dimen/column"
+        <com.beardedgoat.sidescrollersprint.Column
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:layout_marginStart="28dp"
@@ -49,7 +49,7 @@
                 android:layout_width="match_parent"
                 android:layout_marginTop="8dp"
                 android:text="@string/menu" />
-        </LinearLayout>
+        </com.beardedgoat.sidescrollersprint.Column>
     </FrameLayout>
 
     <ScrollView
@@ -65,8 +65,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
-            <LinearLayout
-                android:layout_width="@dimen/column"
+            <com.beardedgoat.sidescrollersprint.Column
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
                 android:gravity="center_horizontal"
@@ -181,7 +181,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp" />
-            </LinearLayout>
+            </com.beardedgoat.sidescrollersprint.Column>
         </FrameLayout>
     </ScrollView>
 
@@ -198,8 +198,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
-            <LinearLayout
-                android:layout_width="@dimen/column"
+            <com.beardedgoat.sidescrollersprint.Column
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
                 android:gravity="center_horizontal"
@@ -324,49 +324,27 @@
                     android:paddingEnd="16dp"
                     android:text="@string/about"
                     android:textSize="14sp" />
-            </LinearLayout>
+            </com.beardedgoat.sidescrollersprint.Column>
         </FrameLayout>
     </ScrollView>
 
-    <FrameLayout
-        android:id="@+id/hud"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent">
-
-        <ImageButton
-            android:id="@+id/pause"
-            style="@style/IconButton"
-            android:contentDescription="@string/pause"
-            android:focusable="false"
-            android:src="@drawable/ic_pause"
-            android:visibility="gone" />
-
-        <ImageButton
-            android:id="@+id/sound"
-            style="@style/IconButton" />
-
-        <TextView
-            android:id="@+id/countdown"
-            style="@style/Headline"
-            android:layout_gravity="center"
-            android:shadowColor="@color/gold_light"
-            android:textSize="120sp"
-            android:visibility="gone" />
-    </FrameLayout>
-
-    <FrameLayout
+    <LinearLayout
         android:id="@+id/wardrobe"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#E6080306"
         android:clickable="true"
+        android:gravity="center"
+        android:orientation="vertical"
         android:visibility="gone">
 
-        <LinearLayout
-            android:layout_width="@dimen/column"
+        <com.beardedgoat.sidescrollersprint.Column
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:layout_margin="16dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="@dimen/under_sound"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="16dp"
             android:background="@drawable/panel"
             android:orientation="vertical"
             android:padding="16dp">
@@ -419,23 +397,26 @@
                 android:layout_width="match_parent"
                 android:layout_marginTop="8dp"
                 android:text="@string/close" />
-        </LinearLayout>
-    </FrameLayout>
+        </com.beardedgoat.sidescrollersprint.Column>
+    </LinearLayout>
 
-    <FrameLayout
+    <LinearLayout
         android:id="@+id/about"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#E6080306"
         android:clickable="true"
+        android:gravity="center"
+        android:orientation="vertical"
         android:visibility="gone">
 
-        <LinearLayout
-            android:layout_width="@dimen/column"
+        <com.beardedgoat.sidescrollersprint.Column
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
             android:layout_marginStart="24dp"
+            android:layout_marginTop="@dimen/under_sound"
             android:layout_marginEnd="24dp"
+            android:layout_marginBottom="16dp"
             android:background="@drawable/panel"
             android:orientation="vertical"
             android:padding="24dp">
@@ -474,6 +455,33 @@
                 style="@style/TicketButton.Small"
                 android:layout_width="match_parent"
                 android:text="@string/close" />
-        </LinearLayout>
+        </com.beardedgoat.sidescrollersprint.Column>
+    </LinearLayout>
+
+    <!-- In front of every screen, so that the sound can always be turned off. -->
+    <FrameLayout
+        android:id="@+id/hud"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <ImageButton
+            android:id="@+id/pause"
+            style="@style/IconButton"
+            android:contentDescription="@string/pause"
+            android:focusable="false"
+            android:src="@drawable/ic_pause"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/sound"
+            style="@style/IconButton" />
+
+        <TextView
+            android:id="@+id/countdown"
+            style="@style/Headline"
+            android:layout_gravity="center"
+            android:shadowColor="@color/gold_light"
+            android:textSize="120sp"
+            android:visibility="gone" />
     </FrameLayout>
 </FrameLayout>

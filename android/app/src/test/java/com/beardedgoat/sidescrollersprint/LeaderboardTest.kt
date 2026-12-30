@@ -29,7 +29,8 @@ class LeaderboardTest {
     }
     private val address = "http://127.0.0.1:${server.port}"
     private var savedKey: String? = null
-    private fun account() = Account({ savedKey }, { savedKey = it }, "$address/signUp", "$address/token")
+    private var clock = 1_000_000L
+    private fun account() = Account({ savedKey }, { savedKey = it }, "$address/signUp", "$address/token") { clock }
     private val leaderboard = Leaderboard(account(), address)
 
     /** Signs everybody up as "me", and answers questions about scores with [entry]. */
@@ -86,11 +87,41 @@ class LeaderboardTest {
         assertNull("their score is not mine", leaderboard.best("GOAT"))
     }
 
-    @Test fun `a name from before names had owners can be claimed`() {
+    @Test fun `an entry without an owner is left alone, because the database would refuse`() {
         online("""{"name":"GOAT","score":10,"timestamp":1}""")
-        assertEquals(10, leaderboard.best("GOAT"))
-        leaderboard.submit("GOAT", 12)
+        assertNull(leaderboard.best("GOAT"))
+        assertThrows(Leaderboard.NameTaken::class.java) { leaderboard.submit("GOAT", 12) }
+        assertEquals(emptyList<String>(), writes)
+    }
+
+    @Test fun `gets a new pass when the database refuses the old one`() {
+        online("null")
+        val before = answer
+        answer = { method, uri -> if (method == "PUT" && "auth=pass2" !in uri) 401 to """{"error":"Auth token is expired"}""" else before(method, uri) }
+        leaderboard.submit("GOAT", 7)
+        assertEquals(listOf("pass", "pass2"), writes.map { it.substringAfter("auth=").substringBefore(' ') })
+        assertEquals("still the same person", 1, requests.count { "signUp" in it })
+    }
+
+    @Test fun `somebody who takes the name a moment earlier has it`() {
+        online("null")
+        val before = answer
+        answer = { method, uri ->
+            when {
+                method == "PUT" -> 401 to """{"error":"Permission denied"}"""
+                "carnival" in uri && writes.isNotEmpty() -> 200 to """{"name":"GOAT","score":3,"uid":"somebody else"}"""
+                else -> before(method, uri)
+            }
+        }
+        assertThrows(Leaderboard.NameTaken::class.java) { leaderboard.submit("GOAT", 7) }
         assertEquals(1, writes.size)
+    }
+
+    @Test fun `names are plain, so that nobody can look like somebody else`() {
+        for ((typed, name) in mapOf(
+            "casey" to "CASEY", " Casey  Goat " to "CASEY GOAT", "CASEY\u200B" to "CASEY", "José" to "JOSE", "mr. goat" to "MR GOAT",
+            "C\u0410SEY" to "CSEY", "it’s me" to "IT'S ME", "goat 🐐" to "GOAT", "🐐" to "", "ABCDEFGHIJK LM" to "ABCDEFGHIJK",
+        )) assertEquals("\"$typed\"", name, Leaderboard.clean(typed))
     }
 
     @Test fun `signs up once, and stays the same person`() {
@@ -109,10 +140,11 @@ class LeaderboardTest {
     @Test fun `asks for a new pass when the old one runs out`() {
         online("null")
         val account = account()
-        val start = 1_000_000L
-        assertEquals("pass", account.pass(start).token)
-        assertEquals("pass", account.pass(start + 50 * 60_000).token)
-        assertEquals("pass2", account.pass(start + 56 * 60_000).token)
+        assertEquals("pass", account.pass().token)
+        clock += 50 * 60_000
+        assertEquals("pass", account.pass().token)
+        clock += 6 * 60_000
+        assertEquals("pass2", account.pass().token)
     }
 
     @Test fun `trouble with the sign-in is not mistaken for somebody else's name`() {
@@ -138,7 +170,8 @@ class LeaderboardTest {
             add("GOAT", 7)
             add("GOAT", 5)
             add("KID", 3)
-            assertThrows(IOException::class.java) { send(leaderboard) }
+            assertEquals(emptySet<String>(), send(leaderboard))
+            assertThrows(IOException::class.java) { send(Leaderboard(account(), "http://127.0.0.1:9")) }
         }
         assertTrue("GOAT" in unsent() && "KID" in unsent()) // the next time the app runs
         online("null")
@@ -148,6 +181,18 @@ class LeaderboardTest {
         assertTrue("GOAT" !in unsent() && "KID" !in unsent())
         unsent().send(leaderboard)
         assertEquals("nothing is sent twice", 2, writes.size)
+    }
+
+    @Test fun `a refused score does not hold up the others`() {
+        online("null")
+        val before = answer
+        answer = { method, uri -> if (method == "PUT" && "OLD" in uri) 401 to """{"error":"Permission denied"}""" else before(method, uri) }
+        unsent().run {
+            for (name in listOf("OLD", "NEW", "KID")) add(name, 7)
+            assertEquals(emptySet<String>(), send(leaderboard))
+        }
+        assertTrue("OLD" in unsent() && "NEW" !in unsent() && "KID" !in unsent())
+        assertEquals(2, writes.count { "OLD" !in it })
     }
 
     @Test fun `a score under somebody else's name is not kept`() {

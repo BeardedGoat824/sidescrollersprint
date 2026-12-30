@@ -17,14 +17,19 @@ import com.beardedgoat.sidescrollersprint.GameEngine.Companion.POISON
 import java.io.File
 import java.io.IOException
 
-/** A picture of a score to show off with: the act it ended in, the goat in its costume and the number. */
-class ShareCard(val score: Int, private val act: Act, private val costume: Costume, private val name: String) {
+/** A picture of a score to show off with: the act it ended in, the goat in its costume, the number, and the stage name if there is one. */
+class ShareCard(val score: Int, private val act: Act, private val costume: Costume, private val name: String?) {
 
     /** Blocks. The picture stays inside the app; only the app it is sent to may read it. */
     fun save(context: Context): Uri {
         val folder = File(context.cacheDir, "shared").apply { mkdirs() }
         val file = File(folder, "side-scroller-sprint.png")
-        file.outputStream().use { if (!paint(context).compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("no picture") }
+        val picture = paint(context)
+        try {
+            file.outputStream().use { if (!picture.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("no picture") }
+        } finally {
+            picture.recycle()
+        }
         return FileProvider.getUriForFile(context, "${context.packageName}.share", file)
     }
 
@@ -66,7 +71,7 @@ class ShareCard(val score: Int, private val act: Act, private val costume: Costu
 
         draw(R.drawable.logo, 290f, 30f, 500f)
         val title = context.getString(look.title)
-        text(name, 330f, 56f, GOLD, 0xFF000000.toInt())
+        if (name != null) text(name, 330f, 56f, GOLD, 0xFF000000.toInt())
         text(score.toString(), 575f, 270f, BONE, BLOOD)
         text(context.getString(R.string.reached, act.numeral, title), 660f, 46f, POISON, 0xFF000000.toInt())
         canvas.drawRect(0f, 1246f, WIDTH.toFloat(), HEIGHT.toFloat(), Paint().apply { color = 0xE6080306.toInt() })

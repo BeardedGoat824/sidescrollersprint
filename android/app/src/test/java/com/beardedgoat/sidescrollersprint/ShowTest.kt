@@ -115,6 +115,7 @@ class ShowTest : AppTest() {
         screenshot("menu_jester")
 
         startAs("goat")
+        Thread.sleep(1000) // it changes in the background
         passTime(1500)
         screenshot("playing_jester")
         activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
@@ -170,6 +171,7 @@ class ShowTest : AppTest() {
         for ((act, costume) in Act.entries.zip(Costume.entries)) {
             save(ShareCard(act.from + 7, act, costume, "BILLY GOAT").paint(activity), "share_${act.ordinal + 1}")
         }
+        save(ShareCard(7, Act.MIDWAY, Costume.JESTER, null).paint(activity), "share_no_name")
     }
 
     @Test fun `holding the screen jumps higher than tapping it`() {
@@ -192,17 +194,96 @@ class ShowTest : AppTest() {
         assertTrue("hop $hop, jump $jump", hop in 65f..90f && jump > 115f)
     }
 
+    /** Touches with several thumbs: each one's number, and how far to the right it is. */
+    private fun thumbs(action: Int, vararg at: Pair<Int, Float>) {
+        val now = SystemClock.uptimeMillis()
+        val ids = at.map { (id, _) -> MotionEvent.PointerProperties().apply { this.id = id } }.toTypedArray()
+        val places = at.map { (_, x) -> MotionEvent.PointerCoords().apply { this.x = game.width * x; y = game.height * 0.88f } }.toTypedArray()
+        game.dispatchTouchEvent(MotionEvent.obtain(now, now, action, at.size, ids, places, 0, 0, 1f, 1f, 0, 0, 0, 0))
+    }
+
+    private val secondDown = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+    private val secondUp = MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+
+    private fun passEmptyTrack(ms: Int) = repeat(ms / 16) {
+        engine.obstacles.clear()
+        passTime(16)
+    }
+
+    /** How high the goat gets in the next 0.6 seconds. */
+    private fun height(): Float {
+        var top = engine.playerY
+        repeat(38) {
+            passEmptyTrack(16)
+            top = minOf(top, engine.playerY)
+        }
+        return engine.floorY - GameEngine.PLAYER_RADIUS - top
+    }
+
+    @Test fun `a second finger that brushes the screen does not cut a jump short`() {
+        startAs("goat")
+        passEmptyTrack(1000)
+        val thumb = 0 to 0.75f
+        val other = 1 to 0.9f
+        thumbs(MotionEvent.ACTION_DOWN, thumb)
+        passEmptyTrack(32)
+        thumbs(secondDown, thumb, other)
+        passEmptyTrack(32)
+        thumbs(secondUp, thumb, other)
+        height().let { assertTrue("a full jump, but it was $it", it > 115) }
+        thumbs(MotionEvent.ACTION_UP, thumb)
+    }
+
+    @Test fun `a finger that rests on the screen does not turn hops into jumps`() {
+        startAs("goat")
+        passEmptyTrack(1000)
+        val resting = 0 to 0.9f
+        val thumb = 1 to 0.7f
+        thumbs(MotionEvent.ACTION_DOWN, resting)
+        passEmptyTrack(1200)
+        assertTrue(engine.grounded)
+        thumbs(secondDown, resting, thumb)
+        passEmptyTrack(32)
+        thumbs(secondUp, resting, thumb)
+        height().let { assertTrue("a hop, but it was $it", it in 65f..90f) }
+        // Even if Android never says that the resting finger is gone.
+        passEmptyTrack(500)
+        thumbs(MotionEvent.ACTION_DOWN, resting)
+        passEmptyTrack(32)
+        thumbs(MotionEvent.ACTION_UP, resting)
+        height().let { assertTrue("a hop, but it was $it", it in 65f..90f) }
+    }
+
+    @Test fun `a thumb that waits on jump during the countdown jumps`() {
+        startAs("goat")
+        passEmptyTrack(1000)
+        activity.onBackPressedDispatcher.onBackPressed()
+        view(R.id.resume).performClick()
+        passTime(500)
+        touch(MotionEvent.ACTION_DOWN)
+        passTime(1100)
+        assertEquals(Phase.RUNNING, engine.phase)
+        assertFalse(engine.grounded)
+        touch(MotionEvent.ACTION_UP)
+    }
+
+    @Test fun `the first hint goes away with any jump`() {
+        fun hint() = GameView::class.java.getDeclaredMethod("hint").run {
+            isAccessible = true
+            invoke(game)
+        }
+        startAs("goat")
+        while (engine.floorY - GameEngine.PLAYER_RADIUS - engine.playerY > 20) passTime(16)
+        tap() // a moment before it lands
+        assertFalse(engine.grounded)
+        passTime(1000)
+        assertNull(hint())
+        game.startRun()
+        passEmptyTrack(1200)
+        assertEquals(activity.getString(R.string.hint_hop), hint())
+    }
+
     @Test fun `one button slides, the other jumps, and two thumbs can use both`() {
-        fun thumbs(action: Int, vararg at: Pair<Int, Float>) { // each thumb's number, and how far to the right it is
-            val now = SystemClock.uptimeMillis()
-            val ids = at.map { (id, _) -> MotionEvent.PointerProperties().apply { this.id = id } }.toTypedArray()
-            val places = at.map { (_, x) -> MotionEvent.PointerCoords().apply { this.x = game.width * x; y = game.height * 0.88f } }.toTypedArray()
-            game.dispatchTouchEvent(MotionEvent.obtain(now, now, action, at.size, ids, places, 0, 0, 1f, 1f, 0, 0, 0, 0))
-        }
-        fun passEmptyTrack(ms: Int) = repeat(ms / 16) {
-            engine.obstacles.clear()
-            passTime(16)
-        }
         startAs("goat")
         passEmptyTrack(1000)
         val slide = 0 to 0.25f
@@ -210,10 +291,10 @@ class ShowTest : AppTest() {
         thumbs(MotionEvent.ACTION_DOWN, slide)
         passEmptyTrack(100)
         assertTrue("slides", engine.sliding)
-        thumbs(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), slide, jump)
+        thumbs(secondDown, slide, jump)
         passEmptyTrack(32)
         assertFalse("the other thumb jumps", engine.sliding || engine.grounded)
-        thumbs(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), slide, jump)
+        thumbs(secondUp, slide, jump)
         passEmptyTrack(700)
         assertTrue("slides on, because that thumb never let go", engine.grounded && engine.sliding)
         thumbs(MotionEvent.ACTION_UP, slide)

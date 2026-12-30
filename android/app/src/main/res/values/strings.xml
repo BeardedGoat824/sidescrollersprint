@@ -13,7 +13,7 @@
     <string name="leaderboard_offline">Can\'t reach the leaderboard</string>
     <string name="about">HOW TO PLAY</string>
     <string name="about_title">HOW TO PLAY</string>
-    <string name="about_text">JUMP: a quick tap is a hop. Hold on for a big jump.\n\nSLIDE: a tap gets you under a blade. Hold on to stay low. In mid air, it drops you straight to the ground.\n\nEverything you get past is a point, and a very close call is one more.\n\nThe show has six acts, with something new to dodge in each. Grab the golden tickets and spend them on costumes.\n\nWhen you crash, your stage name and score go to the public leaderboard, so pick a stage name you don\'t mind other people seeing.</string>
+    <string name="about_text">JUMP: a quick tap is a hop. Hold on for a big jump.\n\nSLIDE: a tap gets you under a blade. Hold on to stay low. In mid air, it drops you straight to the ground.\n\nEverything you get past is a point, and a very close call is one more.\n\nThe show has six acts, with something new to dodge in each. Grab the golden tickets and spend them on costumes.\n\nWhen you crash, your stage name and score go to the public leaderboard, so pick a stage name you don\'t mind other people seeing. Use plain letters and numbers.</string>
     <string name="act">ACT %1$s</string>
     <string name="act_midway">THE MIDWAY</string>
     <string name="act_mirrors">HALL OF MIRRORS</string>
@@ -62,6 +62,7 @@
     <string name="need_more">%1$d MORE</string>
     <string name="no_name">Add a stage name on the menu to get on the board.</string>
     <string name="score_waiting">Can\'t reach the board right now. Your best score goes up the next time you\'re online.</string>
+    <string name="score_refused">The board didn\'t take your best score this time. It tries again later.</string>
     <string name="name_taken">That stage name belongs to somebody else. Pick another one to get on the board.</string>
     <string name="close">CLOSE</string>
     <string name="pause">Pause</string>

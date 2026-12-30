@@ -40,7 +40,7 @@ class GameEngine(private val random: Random = Random.Default) {
     }
 
     /** Free admission. Collect them in mid air. */
-    class Ticket(var x: Float, val y: Float, val pace: Float)
+    class Ticket(var x: Float, var y: Float, val pace: Float)
 
     class Particle(var x: Float, var y: Float, val vx: Float, val vy: Float, val size: Float, val color: Int, val decay: Float) {
         var life = 1f
@@ -125,12 +125,17 @@ class GameEngine(private val random: Random = Random.Default) {
     /** On its way down to slide as soon as it lands. */
     private var diving = false
 
+    /** The screen can change in the middle of a run, on a phone that folds. Everything keeps its height above the ground. */
     fun resize(width: Float, floorY: Float, playerX: Float) {
+        val down = floorY - this.floorY
+        playerY += down
+        for (t in ticketsInSight) t.y += down
+        for (p in particles) p.y += down
         this.width = width
         this.floorY = floorY
         this.playerX = playerX
         maxSpeed = ((width - playerX) / MIN_SIGHT).coerceIn(START_SPEED, MAX_SPEED)
-        if (grounded) playerY = floorY - PLAYER_RADIUS
+        pace = min(pace, maxSpeed)
     }
 
     /** Starts a run. Tests start at a later [act]. */
@@ -155,7 +160,7 @@ class GameEngine(private val random: Random = Random.Default) {
         opening = true
         metBlade = act != Act.MIDWAY
         // Narrow screens hold the first block back, so it never arrives sooner than on wide ones.
-        nextSpawnTime = max(0f, FIRST_BLOCK - (width - playerX) / START_SPEED)
+        nextSpawnTime = max(0f, FIRST_BLOCK - (width + OUT_OF_SIGHT - playerX) / START_SPEED)
         phase = Phase.RUNNING
         onAct(act)
     }
@@ -169,7 +174,6 @@ class GameEngine(private val random: Random = Random.Default) {
     fun pause() {
         if (phase != Phase.RUNNING) return
         phase = Phase.PAUSED
-        holding = false
         // The finger may be gone after a pause, so the slide gets some time to finish under a blade.
         stayingLow = false
         slideTime = 0f
@@ -192,9 +196,9 @@ class GameEngine(private val random: Random = Random.Default) {
         if (grounded) takeOff() else earlyTap = EARLY_TAP
     }
 
-    /** Finger up: a jump that is still on its way up becomes a hop. */
+    /** Finger up: a jump that is still on its way up becomes a hop. But a pause never cuts one short. */
     fun release() {
-        holding = false
+        if (phase != Phase.PAUSED) holding = false
     }
 
     /** Finger down on slide. The goat stays low until [standUp]. In mid air it dives to the ground first. */
@@ -326,7 +330,7 @@ class GameEngine(private val random: Random = Random.Default) {
         }
         if (spawnTimer < nextSpawnTime) return
         val last = obstacles.lastOrNull()
-        if (last != null && width - (last.x + last.w) <= MIN_GAP) return
+        if (last != null && width + OUT_OF_SIGHT - (last.x + last.w) <= MIN_GAP) return
         val extra = spawn(pickKind())
         spawnTimer = 0f
         nextSpawnTime = extra + between(act.gaps.start, act.gaps.endInclusive) * finale()
@@ -345,29 +349,30 @@ class GameEngine(private val random: Random = Random.Default) {
 
     private fun between(low: Float, high: Float) = low + random.nextFloat() * (high - low)
 
-    /** Puts a [kind] at the right edge. Returns the extra seconds to wait after a wide one. */
+    /** Puts a [kind] just past the right edge. Returns the extra seconds to wait after a wide one. */
     private fun spawn(kind: Kind): Float {
+        val edge = width + OUT_OF_SIGHT
         val color = random.nextInt(OBSTACLE_COLORS.size)
         when (kind) {
             Kind.TWINS -> {
                 val h = between(40f, 50f)
                 val apart = speed * TWIN_GAP
-                obstacles += Obstacle(Kind.BOX, width, 36f, h, color)
-                obstacles += Obstacle(Kind.BOX, width + 36 + apart, 36f, h, color)
-                if (random.nextFloat() < TICKET_CHANCE) for (i in -1..1) ticket(width + 36 + apart / 2 + i * 45, 105f - i * i * 14)
+                obstacles += Obstacle(Kind.BOX, edge, 36f, h, color)
+                obstacles += Obstacle(Kind.BOX, edge + 36 + apart, 36f, h, color)
+                if (random.nextFloat() < TICKET_CHANCE) for (i in -1..1) ticket(edge + 36 + apart / 2 + i * 45, 105f - i * i * 14)
                 return (36 + apart) / speed
             }
             Kind.BOX -> {
                 // Small ones first: a slow box is under the goat for longer, so it is harder to clear.
-                val growth = (pace - START_SPEED) / (maxSpeed - START_SPEED)
-                obstacles += Obstacle(kind, width, between(30f, 32 + 12 * growth), between(40f, 42 + 10 * growth), color)
+                val growth = if (maxSpeed > START_SPEED) (pace - START_SPEED) / (maxSpeed - START_SPEED) else 0f
+                obstacles += Obstacle(kind, edge, between(30f, 32 + 12 * growth), between(40f, 42 + 10 * growth), color)
             }
-            Kind.CLOWN -> obstacles += Obstacle(kind, width, between(34f, 46f), between(68f, 80f), color)
-            Kind.JACK -> obstacles += Obstacle(kind, width, 40f, 80f, color)
-            Kind.TRAPEZE -> obstacles += Obstacle(kind, width + SWING, 44f, 0f, color)
-            Kind.BLADE -> obstacles += Obstacle(kind, width + SWING, 52f, 0f, color)
-            Kind.HOOP -> obstacles += Obstacle(kind, width, 26f, HOOP_BOTTOM, color, act.rings)
-            Kind.WEIGHT -> obstacles += Obstacle(kind, width, 52f, 52f, color)
+            Kind.CLOWN -> obstacles += Obstacle(kind, edge, between(34f, 46f), between(68f, 80f), color)
+            Kind.JACK -> obstacles += Obstacle(kind, edge, 40f, 80f, color)
+            Kind.TRAPEZE -> obstacles += Obstacle(kind, edge + SWING, 44f, 0f, color)
+            Kind.BLADE -> obstacles += Obstacle(kind, edge + SWING, 52f, 0f, color)
+            Kind.HOOP -> obstacles += Obstacle(kind, edge, 26f, HOOP_BOTTOM, color, act.rings)
+            Kind.WEIGHT -> obstacles += Obstacle(kind, edge, 52f, 52f, color)
         }
         if (random.nextFloat() < TICKET_CHANCE) {
             val rise = when (kind) {
@@ -410,7 +415,7 @@ class GameEngine(private val random: Random = Random.Default) {
                     onNearMiss()
                 }
             }
-            if (o.x + o.w + o.swing < 0) iterator.remove()
+            if (o.x + o.w < -OUT_OF_SIGHT) iterator.remove()
         }
         return false
     }
@@ -452,7 +457,7 @@ class GameEngine(private val random: Random = Random.Default) {
                 tickets++
                 burst(t.x, t.y, 8, GOLD, force = 2f)
                 onTicket()
-            } else if (t.x < -30) {
+            } else if (t.x < -OUT_OF_SIGHT) {
                 iterator.remove()
             }
         }
@@ -510,6 +515,12 @@ class GameEngine(private val random: Random = Random.Default) {
         const val SLOW_RATE = 0.2f
         const val MIN_SIGHT = 0.72f
         const val MENU_SPEED = 120f
+
+        /**
+         * Things come and go this far past the edges. Most look wider than their solid part: a big ring
+         * and its glow stick out by 73 on both sides.
+         */
+        const val OUT_OF_SIGHT = 100f
 
         const val FIRST_BLOCK = 2.05f
         const val MIN_GAP = 250f

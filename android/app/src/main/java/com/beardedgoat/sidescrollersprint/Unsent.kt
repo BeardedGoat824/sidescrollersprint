@@ -16,8 +16,9 @@ class Unsent(private val load: () -> String?, private val save: (String) -> Unit
     @Synchronized operator fun contains(name: String) = all().has(name)
 
     /**
-     * Sends everything, and returns the names that turn out to belong to somebody else. Blocks. When
-     * it can't, it throws an IOException, and what is left waits for the next time.
+     * Sends everything, and returns the names that turn out to belong to somebody else. Blocks. A score
+     * that the leaderboard won't take waits for the next time, but doesn't hold up the others. Throws an
+     * IOException when the phone is offline, and then everything that is left waits.
      */
     fun send(leaderboard: Leaderboard): Set<String> {
         val taken = mutableSetOf<String>()
@@ -28,6 +29,8 @@ class Unsent(private val load: () -> String?, private val save: (String) -> Unit
                 leaderboard.submit(name, score)
             } catch (e: Leaderboard.NameTaken) {
                 taken += name
+            } catch (e: Http.Refused) {
+                continue
             }
             remove(name, score)
         }

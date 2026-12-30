@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -20,8 +21,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,7 +36,6 @@ import androidx.core.view.updatePadding
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import java.io.IOException
 import java.util.concurrent.Executors
-import kotlin.math.max
 
 class MainActivity : ComponentActivity() {
 
@@ -44,6 +48,7 @@ class MainActivity : ComponentActivity() {
     /** Apart from the network, so that sharing never has to wait for a slow connection. */
     private val studio = Executors.newSingleThreadExecutor()
     private var sharing = false
+    private val shareScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { sharing = false }
 
     private lateinit var game: GameView
     private lateinit var menu: View
@@ -84,6 +89,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SystemBarStyle.dark(Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
         setContentView(R.layout.activity_main)
         volumeControlStream = AudioManager.STREAM_MUSIC
         prefs = getSharedPreferences("game", MODE_PRIVATE)
@@ -110,8 +116,8 @@ class MainActivity : ComponentActivity() {
         purse = prefs.getInt(KEY_TICKETS, 0)
         wear(Costume.named(prefs.getString(KEY_COSTUME, null)))
 
-        game.engine.onJump = { game.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
-        game.engine.onSlide = game.engine.onJump
+        game.onJump = { game.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+        game.engine.onSlide = game.onJump
         game.engine.onTicket = { game.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
         game.onNearMiss = {
             game.performHapticFeedback(
@@ -147,13 +153,13 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { _, insets ->
-            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-            game.topInset = cutout.top
+            // Android's own bars are hidden, but not when the app shares the screen with another one.
+            val edges = insets.getInsets(WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.systemBars())
+            game.insets = edges
+            val clear = Insets.max(edges, insets.getInsets(WindowInsetsCompat.Type.ime()))
             for (id in intArrayOf(R.id.menu, R.id.about, R.id.wardrobe, R.id.pause_panel, R.id.game_over_panel, R.id.hud)) {
-                findViewById<View>(id).updatePadding(cutout.left, cutout.top, cutout.right, max(cutout.bottom, keyboard.bottom))
+                findViewById<View>(id).updatePadding(clear.left, clear.top, clear.right, clear.bottom)
             }
             insets
         }
@@ -165,13 +171,12 @@ class MainActivity : ComponentActivity() {
     // ---- Moving between screens ----
 
     private fun play() {
-        // As it will be on the leaderboard, which can't have dots and a few other characters.
-        val name = Leaderboard.clean(nameInput.text.toString().uppercase()).ifEmpty { NO_NAME }
+        // As it will be on the leaderboard, which has only plain letters, digits and a few signs.
+        val name = Leaderboard.clean(nameInput.text.toString()).ifEmpty { NO_NAME }
         if (name != NO_NAME) nameInput.setText(name)
         prefs.edit { putString(KEY_NAME, name) }
         if (name != game.playerName) nameTaken = false
         game.playerName = name
-        WindowCompat.getInsetsController(window, nameInput).hide(WindowInsetsCompat.Type.ime())
         startRun()
 
         // A better score saved online under this name counts as this player's high score.
@@ -180,14 +185,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Puts one panel over the game, or none while playing. */
+    /** Puts one panel over the game, or none while playing. Never two: keys and screen readers would reach the one behind. */
     private fun show(panel: View?) {
         countdown.removeCallbacks(countDown)
-        for (each in listOf(menu, pausePanel, gameOverPanel, countdown)) each.isVisible = each === panel
+        for (each in listOf(menu, about, wardrobe, pausePanel, gameOverPanel, countdown)) each.isVisible = each === panel
+        if (panel !== menu) WindowCompat.getInsetsController(window, nameInput).hide(WindowInsetsCompat.Type.ime())
+        // The game itself is nothing to land on while a panel is in front of it.
+        if (panel == null) game.isFocusableInTouchMode = true else game.isFocusable = false
+        if (panel != null && !panel.isInTouchMode) mainButton(panel)?.requestFocus()
         pauseButton.isVisible = panel == null
         soundButton.isVisible = panel != null && panel !== countdown
         game.keepScreenOn = panel == null || panel === countdown
     }
+
+    /** Where somebody with a keyboard or a controller starts. */
+    private fun mainButton(panel: View): View? = when (panel) {
+        menu -> R.id.start
+        about -> R.id.about_close
+        wardrobe -> R.id.wardrobe_close
+        pausePanel -> R.id.resume
+        gameOverPanel -> R.id.retry
+        else -> null
+    }?.let(::findViewById)
 
     private fun startRun() {
         show(null)
@@ -232,7 +251,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showAbout(open: Boolean) {
-        about.isVisible = open
+        show(if (open) about else menu)
         if (open) music.playAbout() else music.carryOn()
     }
 
@@ -262,8 +281,11 @@ class MainActivity : ComponentActivity() {
     private val owned get() = prefs.getStringSet(KEY_OWNED, null).orEmpty() + Costume.RINGLEADER.name
 
     private fun showWardrobe(open: Boolean) {
-        wardrobe.isVisible = open
-        if (!open) return
+        show(if (open) wardrobe else menu)
+        if (open) fillWardrobe()
+    }
+
+    private fun fillWardrobe() {
         val rail = findViewById<LinearLayout>(R.id.costumes)
         rail.removeAllViews()
         for (costume in Costume.entries) {
@@ -296,7 +318,9 @@ class MainActivity : ComponentActivity() {
             prefs.edit { putStringSet(KEY_OWNED, owned + costume.name) }
         }
         wear(costume)
-        showWardrobe(true)
+        val hadFocus = findViewById<View>(R.id.costumes).hasFocus()
+        fillWardrobe()
+        if (hadFocus) mainButton(wardrobe)?.requestFocus()
     }
 
     /** Makes a picture of the score and lets the player pick an app to send it with. */
@@ -304,7 +328,7 @@ class MainActivity : ComponentActivity() {
         if (sharing) return
         sharing = true // until the player comes back from the other app
         val act = game.engine.act
-        val card = ShareCard(game.engine.score, act, game.costume, game.playerName)
+        val card = ShareCard(game.engine.score, act, game.costume, game.playerName.takeIf { it != NO_NAME })
         val text = getString(R.string.share_text, card.score, act.numeral, getString(act.look.title))
         studio.execute {
             val picture = try {
@@ -321,7 +345,7 @@ class MainActivity : ComponentActivity() {
                     .putExtra(Intent.EXTRA_TEXT, text)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 send.clipData = ClipData.newRawUri(null, picture) // shows the picture in Android's own share screen
-                startActivity(Intent.createChooser(send, null))
+                shareScreen.launch(Intent.createChooser(send, null))
             }
         }
     }
@@ -374,31 +398,26 @@ class MainActivity : ComponentActivity() {
 
     /** Sends the scores that haven't been sent yet and shows the top of the leaderboard. */
     private fun loadLeaderboard() = online({
-        val taken = try {
-            unsent.send(leaderboard)
-        } catch (e: Http.Refused) {
-            emptySet() // they stay in unsent, and the leaderboard may still open
-        }
-        taken to leaderboard.top(LEADERBOARD_SIZE)
+        unsent.send(leaderboard) to leaderboard.top(LEADERBOARD_SIZE)
     }, onEnd = ::showNote) { (taken, entries) ->
         if (game.playerName in taken) nameTaken = true
         showLeaderboard(entries)
     }
 
-    /** Says why the player's score isn't on the leaderboard, if it isn't. */
-    private fun showNote() = findViewById<TextView>(R.id.board_note).run {
+    /** Says why the player's score isn't on the leaderboard, if it isn't. [online]: could it be reached? */
+    private fun showNote(online: Boolean) = findViewById<TextView>(R.id.board_note).run {
         val note = when {
             game.playerName == NO_NAME -> R.string.no_name
             nameTaken -> R.string.name_taken
-            game.playerName in unsent -> R.string.score_waiting
+            game.playerName in unsent -> if (online) R.string.score_refused else R.string.score_waiting
             else -> null
         }
         isVisible = note != null
         if (note != null) setText(note)
     }
 
-    /** Runs [work] in the background, then back on the main thread [onDone] if it worked, and [onEnd] in any case. */
-    private fun <T> online(work: () -> T, onEnd: () -> Unit = {}, onDone: (T) -> Unit) {
+    /** Runs [work] in the background, then back on the main thread [onDone] if it worked, and [onEnd] in any case, with whether it did. */
+    private fun <T> online(work: () -> T, onEnd: (Boolean) -> Unit = {}, onDone: (T) -> Unit) {
         network.execute {
             val result = try {
                 Result.success(work())
@@ -413,7 +432,7 @@ class MainActivity : ComponentActivity() {
                 status.setTextColor(getColor(if (result.isSuccess) R.color.gold_light else R.color.error))
                 result.onSuccess(onDone)
                 if (result.isFailure) showLeaderboardMessage(R.string.leaderboard_offline)
-                onEnd()
+                onEnd(result.isSuccess)
             }
         }
     }
@@ -462,8 +481,8 @@ class MainActivity : ComponentActivity() {
                 if (phase == Phase.RUNNING) {
                     if (event.repeatCount == 0) game.jump()
                     return true
-                } else if (phase == Phase.GAME_OVER) {
-                    reboot()
+                } else if (phase == Phase.GAME_OVER && !gameOverPanel.hasFocus()) {
+                    reboot() // or else the key is for the button that has the focus
                     return true
                 }
             in SLIDE_KEYS ->
@@ -486,6 +505,7 @@ class MainActivity : ComponentActivity() {
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode in JUMP_KEYS) game.release()
         if (keyCode in SLIDE_KEYS) game.standUp()
+        if (game.engine.phase == Phase.RUNNING && (keyCode in JUMP_KEYS || keyCode in SLIDE_KEYS)) return true
         return super.onKeyUp(keyCode, event)
     }
 
@@ -511,7 +531,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        sharing = false
         music.returnToApp()
     }
 

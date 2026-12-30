@@ -28,7 +28,7 @@ class GameEngineTest {
                 engine.update(1f / 60)
                 seconds += 1f / 60
             }
-            assertEquals("$width wide", 1.95f, seconds, 0.15f)
+            assertEquals("$width wide", 2.05f, seconds, 0.15f)
         }
     }
 
@@ -324,6 +324,74 @@ class GameEngineTest {
             play(engine, goal = 200) { engine.obstacles.filter { it.kind == Kind.HOOP }.forEach { sizes.getOrPut(engine.act) { mutableSetOf() } += it.size } }
         }
         assertEquals(mapOf(Act.BIG_TOP to setOf(1.3f), Act.RINGMASTER to setOf(1f)), sizes)
+    }
+
+    /** How far a picture and its glow reach to both sides of the middle of what it shows. */
+    private fun halfWidth(o: GameEngine.Obstacle) = when (o.kind) {
+        Kind.HOOP -> (Scenery.HOOP_WIDTH / 2 + Scenery.MARGIN) * o.size
+        Kind.BLADE -> Scenery.BLADE_WIDTH / 2 + Scenery.MARGIN + GameEngine.SWING
+        Kind.TRAPEZE -> Scenery.TRAPEZE_WIDTH / 2 + Scenery.MARGIN + GameEngine.SWING
+        else -> o.w / 2 + Scenery.MARGIN * 1.5f
+    }
+
+    @Test fun `nothing pops up or vanishes in plain sight`() {
+        for (seed in 1..5) {
+            val engine = phone(seed)
+            val known = HashMap<GameEngine.Obstacle, Float>()
+            play(engine, goal = 200) {
+                val frame = engine.speed * GameEngine.WEIGHT_PACE / 60
+                for (o in engine.obstacles) if (o !in known) assertTrue("${o.kind} appears at ${o.middle}", o.middle - halfWidth(o) > engine.width - frame)
+                for ((o, middle) in known) if (o !in engine.obstacles) assertTrue("${o.kind} vanishes at $middle", middle + halfWidth(o) < frame)
+                known.clear()
+                engine.obstacles.associateWithTo(known) { it.middle }
+            }
+            assertEquals(Phase.RUNNING, engine.phase)
+        }
+    }
+
+    @Test fun `folding the phone in mid air changes nothing about the jump`() {
+        val engine = phone(4)
+        val bot = Bot(engine)
+        engine.start(Act.RINGMASTER)
+        while (engine.grounded || engine.ticketsInSight.isEmpty()) {
+            bot.play()
+            engine.update(1f / 60)
+        }
+        fun height() = engine.floorY - engine.playerY
+        fun tickets() = engine.ticketsInSight.map { engine.floorY - it.y }
+        val before = height() to tickets()
+        engine.resize(900f, 640f, 100f)
+        assertEquals(before.first, height(), 0.01f)
+        before.second.zip(tickets()).forEach { (then, now) -> assertEquals(then, now, 0.01f) }
+        assertFalse(engine.grounded)
+        run(engine, 1f)
+        engine.resize(540f, 900f, 100f)
+        assertEquals("on the ground", PLAYER_RADIUS, height(), 0.01f)
+    }
+
+    @Test fun `a smaller screen slows the run down at once`() {
+        val engine = tablet(1)
+        play(engine, goal = 300)
+        assertEquals(GameEngine.MAX_SPEED, engine.speed, 0.01f)
+        engine.resize(540f, 900f, 100f)
+        assertEquals(engine.maxSpeed, engine.speed, 0.01f)
+        engine.resize(200f, 900f, 100f) // too narrow for any speed: nothing may break
+        engine.start()
+        run(engine, 1f)
+        assertTrue(engine.obstacles.all { it.w > 0 && it.h > 0 })
+    }
+
+    @Test fun `a pause does not cut a jump short`() {
+        engine.start()
+        run(1f)
+        engine.jump()
+        run(0.05f)
+        engine.pause()
+        engine.release() // the finger comes up to press resume
+        engine.resume()
+        var top = engine.playerY
+        run(0.7f) { top = minOf(top, engine.playerY) }
+        assertEquals(120f, ground - top, 1.5f)
     }
 
     @Test fun `a full jump fits through a big ring but not through a small one`() {

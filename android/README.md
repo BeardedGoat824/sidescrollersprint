@@ -72,15 +72,18 @@ For every update you hand out, raise `versionCode` in `app/build.gradle.kts`.
 
 It is a Firebase database. `firebase/database.rules.json` has its safety rules: anyone may read the
 scores, but a name belongs to the first phone that saves a score under it, and nobody can lower or
-delete scores or save impossible ones. The game's list is called `carnival`. The list `scores` holds
-those of the older web games, which counted differently; they are kept, but nobody can change them.
-To put the rules to work, in the
+delete scores or save impossible ones. A name has only capitals, digits and a few signs, so that
+nobody can pass for another player with letters that look the same; the app takes the accents off and
+leaves out the rest. The game's list is called `carnival`. The list `scores` holds those of the older
+web games, which counted differently; they are kept, but nobody can change them. To put the rules to
+work, in the
 [Firebase console](https://console.firebase.google.com):
 
 1. **Authentication**: press **Get started**, then turn on **Anonymous** under **Sign-in method**. Players never see a sign-in screen.
 2. **Realtime Database > Rules**: paste the file's contents and press **Publish**.
 
-Do it in that order. Apps older than 3.0.1 still show the old list and can no longer save to it.
+Do it in that order, and repeat the second step whenever the file changes. Apps older than 3.0.1
+still show the old list and can no longer save to it.
 
 To test the rules after a change, on a practice copy of Firebase (needs Node and Java):
 
