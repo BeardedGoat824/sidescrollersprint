@@ -32,6 +32,13 @@ const plant = (path, body) => fetch(`${DB}/${path}.json?${NS}`, { method: 'PUT',
     await check('writing without an ID', false, send('PUT', 'carnival/NOBODY', null, { name: 'NOBODY', score: 5, timestamp: NOW }));
     await check('a name that is shown as another one', false, send('PUT', 'carnival/WOLF', wolf, entry('GOAT', 50, wolf)));
     await check('a very long name', false, send('PUT', 'carnival/WOLFWOLFWOLFWOLF', wolf, entry('WOLFWOLFWOLFWOLF', 50, wolf)));
+    for (const [what, name] of Object.entries({
+        'a space behind it': 'GOAT ', 'a space before it': ' GOAT', 'two spaces': 'BIG  GOAT', 'small letters': 'Goat', 'an invisible letter': 'GOAT\u200b',
+        'a Russian letter that looks the same': 'GO\u0410T', 'a line break': 'GOAT\n', 'nothing but a space': ' ', 'the name of players without one': 'ANON',
+    })) await check(`a name with ${what}`, false, send('PUT', `carnival/${encodeURIComponent(name)}`, wolf, entry(name, 50, wolf)));
+    for (const name of ["O'GOAT & CO!", 'A_B-C+D*E?', '007', 'X']) await check(`the name ${name}`, true, send('PUT', `carnival/${encodeURIComponent(name)}`, wolf, entry(name, 50, wolf)));
+    await plant('carnival/NOBODYS', { name: 'NOBODYS', score: 5, timestamp: 1 });
+    await check('taking over a score without an owner', false, send('PUT', 'carnival/NOBODYS', wolf, entry('NOBODYS', 9, wolf)));
     await check('an impossible score', false, send('PUT', 'carnival/WOLF', wolf, entry('WOLF', 999999, wolf)));
     await check('half a point', false, send('PUT', 'carnival/WOLF', wolf, entry('WOLF', 10.5, wolf)));
     await check('text as a score', false, send('PUT', 'carnival/WOLF', wolf, entry('WOLF', '50', wolf)));

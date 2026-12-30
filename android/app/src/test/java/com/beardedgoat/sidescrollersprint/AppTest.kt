@@ -95,10 +95,11 @@ abstract class AppTest {
 
     protected fun screenshot(name: String) {
         passTime(32) // let the latest changes be laid out
-        val root = view(R.id.root)
-        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bitmap))
-        save(bitmap, name)
+        save(picture(), name)
+    }
+
+    protected fun picture(): Bitmap = view(R.id.root).let { root ->
+        Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
     }
 
     protected fun save(picture: Bitmap, name: String) {

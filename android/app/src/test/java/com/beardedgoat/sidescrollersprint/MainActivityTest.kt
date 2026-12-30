@@ -7,8 +7,11 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import androidx.core.view.isVisible
+import androidx.test.platform.app.InstrumentationRegistry
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -26,6 +29,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /** Plays the real app on a simulated phone. Saves pictures to app/build/screenshots. */
 
@@ -215,6 +219,107 @@ class MainActivityTest : AppTest() {
         assertEquals(Phase.PAUSED, engine.phase)
     }
 
+    /** Every key goes the way it does on a real phone, to the button that has the focus first. */
+    private fun press(key: Int) = listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).map { activity.dispatchKeyEvent(KeyEvent(it, key)) }.first()
+
+    @Test fun `a controller can use every button of the crash screen`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        startAs("goat")
+        crash()
+        assertTrue("ready for one more ride", view(R.id.retry).isFocused)
+        passTime(600)
+        view(R.id.game_over_menu).requestFocus()
+        assertFalse("up moves to another button", press(KeyEvent.KEYCODE_DPAD_UP))
+        assertFalse("Android makes a click of it", press(KeyEvent.KEYCODE_BUTTON_A))
+        assertEquals(Phase.GAME_OVER, engine.phase)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        passTime(16)
+        assertTrue(view(R.id.menu).isVisible)
+
+        startAs("goat")
+        crash()
+        passTime(600)
+        press(KeyEvent.KEYCODE_SPACE)
+        passTime(16)
+        assertEquals("one more ride", Phase.RUNNING, engine.phase)
+        assertTrue("a key for the goat is for nobody else", press(KeyEvent.KEYCODE_DPAD_DOWN))
+    }
+
+    /** Keys and screen readers go to every button that is shown, also to those behind something else. */
+    @Test @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
+    fun `only the buttons of the screen in front can be reached`() {
+        val menu = listOf(R.id.name, R.id.start, R.id.wardrobe_open, R.id.about_open)
+        val screens = mapOf(R.id.wardrobe_open to R.id.wardrobe_close, R.id.about_open to R.id.about_close)
+        for ((open, close) in screens) {
+            view(open).performClick()
+            passTime(32)
+            for (id in menu) assertFalse(view(id).isShown)
+            assertTrue(view(close).isShown && view(R.id.sound).isShown)
+            val panel = view(close).parent as View
+            assertTrue("the sound button is next to the panel, not on it", panel.top >= view(R.id.sound).bottom)
+            assertTrue("all of the panel is on the screen", panel.bottom < (panel.parent as View).height)
+            assertEquals("the sound button is in front", view(R.id.hud), (view(R.id.root) as ViewGroup).children.last())
+            assertFalse(game.isFocusable)
+            view(close).performClick()
+            for (id in menu) assertTrue(view(id).isShown)
+            view(open).performClick()
+            game.startRun() // however that would happen
+            activity.onBackPressedDispatcher.onBackPressed()
+        }
+        activity.onBackPressedDispatcher.onBackPressed()
+        startAs("goat")
+        assertTrue(game.isFocused)
+        for (id in listOf(R.id.wardrobe, R.id.about, R.id.menu)) assertFalse(view(id).isShown)
+    }
+
+    @Test @Config(qualifiers = "w673dp-h841dp-port-xhdpi")
+    fun `folding and unfolding the phone keeps everything on the screen`() {
+        fun fold(width: Int, height: Int) {
+            activity.window.decorView.run {
+                measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                layout(0, 0, width, height)
+                viewTreeObserver.dispatchOnPreDraw() // as before every frame on a phone
+            }
+        }
+        fun check(name: String, vararg buttons: Int) {
+            for ((width, height) in listOf(1346 to 1682, 748 to 1682, 1346 to 1682)) {
+                fold(width, height)
+                for (id in buttons) {
+                    val left = IntArray(2).also(view(id)::getLocationInWindow)[0]
+                    assertTrue("$name, $width wide: from $left, ${view(id).width} wide", left >= 0 && left + view(id).width <= width && view(id).width in 250..880)
+                    assertTrue("$name: in the middle", id == R.id.game_over_menu || abs(left + view(id).width / 2 - width / 2) < 3)
+                }
+                if (width == 748) save(picture(), "folded_$name")
+            }
+        }
+        check("menu", R.id.start, R.id.wardrobe_open)
+        view(R.id.wardrobe_open).performClick()
+        check("costumes", R.id.wardrobe_close)
+        view(R.id.wardrobe_close).performClick()
+        view(R.id.about_open).performClick()
+        check("about", R.id.about_close)
+        view(R.id.about_close).performClick()
+        startAs("goat")
+        crash()
+        passTime(600)
+        check("game_over", R.id.retry, R.id.game_over_menu)
+    }
+
+    @Test fun `nothing hides under Android's bars or the camera when sharing the screen`() {
+        activity.window.decorView.dispatchApplyWindowInsets(
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, 60, 0, 96))
+                .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(80, 0, 0, 0))
+                .build().toWindowInsets(),
+        )
+        assertEquals(listOf(80, 60, 96), view(R.id.hud).run { listOf(paddingLeft, paddingTop, paddingBottom) })
+        assertEquals(Insets.of(80, 60, 0, 96), game.insets)
+        startAs("goat")
+        passTime(1500)
+        screenshot("playing_shared_screen")
+    }
+
     @Test fun `high score and name are remembered`() {
         startAs("goat")
         play { engine.score >= 5 }
@@ -286,6 +391,24 @@ class MainActivityTest : AppTest() {
         activity = Robolectric.buildActivity(MainActivity::class.java).setup().get() // opened again later
         await("the score to be sent") { sent.isNotEmpty() }
         assertTrue(sent.single().startsWith("/carnival/MR%20GOAT.json?auth=pass") && sent.single().contains(""""score":$score,"""))
+        server.shutdown()
+    }
+
+    @Test fun `a score that the board refuses is not blamed on the connection`() {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = when {
+                request.method == "PUT" -> MockResponse().setResponseCode(401)
+                "token" in request.path!! -> MockResponse().setBody("""{"user_id":"me","id_token":"pass","refresh_token":"key","expires_in":"3600"}""")
+                else -> MockResponse().setBody("null")
+            }
+        }
+        useLeaderboard("http://127.0.0.1:${server.port}")
+        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        startAs("goat")
+        play { engine.score >= 1 }
+        crash()
+        await("the message") { note == activity.getString(R.string.score_refused) }
         server.shutdown()
     }
 

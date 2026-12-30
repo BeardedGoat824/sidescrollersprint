@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.IOException
 import java.net.URLEncoder
+import java.text.Normalizer
 import kotlin.math.min
 
 /**
@@ -44,23 +45,38 @@ class Leaderboard(
     /** The best score this player has saved online under [name], or null if there is none. */
     fun best(name: String): Int? {
         val saved = saved(name) ?: return null
-        if (saved.has("uid") && saved.getString("uid") != account.pass().uid) return null
+        if (!saved.belongsTo(account.pass())) return null
         return saved.optDouble("score").takeUnless { it.isNaN() }?.toInt()
     }
 
     /** Saves [score] under [name], unless a better or equal one is already there. Throws [NameTaken]. */
     fun submit(name: String, score: Int) {
         if (score < 1) return
+        try {
+            offer(name, score)
+        } catch (e: Http.Refused) {
+            // The database says the same to a pass that is no longer good as to somebody who was a
+            // moment too late to claim a name. So look again, once, with a new pass.
+            if (e.code != 401 && e.code != 403) throw e
+            account.renew()
+            offer(name, score)
+        }
+    }
+
+    private fun offer(name: String, score: Int) {
         val key = keyFor(name) ?: return
         val saved = saved(name)
         val pass = account.pass()
-        if (saved != null && saved.has("uid") && saved.getString("uid") != pass.uid) throw NameTaken()
+        if (saved != null && !saved.belongsTo(pass)) throw NameTaken()
         val points = min(score, HIGHEST)
         if (saved != null && points <= saved.optDouble("score", 0.0)) return
         val body = JSONObject().put("name", clean(name)).put("score", points).put("uid", pass.uid)
             .put("timestamp", JSONObject().put(".sv", "timestamp")) // the server fills in its own time
         Http.request("PUT", "$baseUrl/$LIST/$key.json?auth=${pass.token}", body.toString())
     }
+
+    /** The database takes no changes to an entry without an owner either. */
+    private fun JSONObject.belongsTo(pass: Account.Pass) = optString("uid") == pass.uid
 
     private fun saved(name: String): JSONObject? {
         val key = keyFor(name) ?: return null
@@ -80,8 +96,13 @@ class Leaderboard(
         fun keyFor(name: String): String? =
             clean(name).ifEmpty { null }?.let { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 
-        /** Without the characters that Firebase does not allow in a key. */
-        fun clean(name: String) = name.replace(Regex("""[.#$\[\]/\p{Cntrl}]"""), "").trim().take(12).trim()
+        /**
+         * The name as it goes on the board: capitals, digits and a few signs, with single spaces between
+         * words. Nothing else, or somebody could look just like another player with letters that can't
+         * be told apart. Accents come off, so that José becomes JOSE.
+         */
+        fun clean(name: String) = Normalizer.normalize(name.replace('\u2019', '\''), Normalizer.Form.NFD).uppercase()
+            .replace(Regex("[^A-Z0-9 _!?'&+*-]"), "").replace(Regex(" +"), " ").trim().take(12).trim()
 
         /** Best score first. Skips anything that isn't a proper entry. */
         fun parse(json: String): List<Entry> {

@@ -10,6 +10,7 @@ plugins {
 val keystoreFile = rootProject.file("keystore.properties")
 val keystore = Properties().apply {
     if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) }
+    else logger.warn("No keystore.properties, so a release APK gets the debug key. Only for testing: it can't update a properly signed app.")
 }
 
 android {
@@ -20,8 +21,8 @@ android {
         applicationId = "com.beardedgoat.sidescrollersprint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "3.1.0"
+        versionCode = 15
+        versionName = "3.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

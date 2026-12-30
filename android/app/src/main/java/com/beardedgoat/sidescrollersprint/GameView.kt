@@ -15,6 +15,7 @@ import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
+import androidx.core.graphics.Insets
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.BLOOD
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.BONE
 import com.beardedgoat.sidescrollersprint.GameEngine.Companion.GOLD
@@ -24,8 +25,10 @@ import com.beardedgoat.sidescrollersprint.GameEngine.Companion.POISON
 import com.beardedgoat.sidescrollersprint.GameEngine.Phase
 import com.beardedgoat.sidescrollersprint.Scenery.Companion.MARGIN
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.atan
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -49,15 +52,22 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         set(value) {
             if (field == value) return
             field = value
-            cast?.wear(value)
-            invalidate()
+            val cast = cast ?: return
+            painter.execute {
+                val goat = cast.dress(value)
+                post {
+                    cast.goat = goat
+                    invalidate()
+                }
+            }
         }
 
+    var onJump: () -> Unit = {}
     var onAct: (Act) -> Unit = {}
     var onNearMiss: () -> Unit = {}
 
-    /** Space to keep clear of a camera cutout, in pixels. */
-    var topInset = 0
+    /** Space to keep clear of a camera cutout or of Android's own bars, in pixels. */
+    var insets: Insets = Insets.NONE
         set(value) { field = value; invalidate() }
 
     private var scale = 1f
@@ -67,8 +77,11 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
     /** The act on screen. It lags behind the engine's until the curtain is shut. */
     private var scenery: Scenery? = null
 
-    /** Paints the scenery of the acts to come, so that a change never makes the game stutter. */
-    private val painter = Executors.newSingleThreadExecutor()
+    /**
+     * Paints the scenery of the acts to come and new costumes, so that a change never makes the game
+     * stutter. Its thread ends when it has nothing to do.
+     */
+    private val painter = ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
     private val upcoming = HashMap<Act, Future<Scenery>>()
     private var paintScenery: (Act) -> Scenery = { error("no size yet") }
 
@@ -76,9 +89,9 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
     private var ticking = false
     private var lastFrame = 0L
 
-    /** The fingers that are holding the current jump and slide, or -1. */
-    private var jumpFinger = -1
-    private var slideFinger = -1
+    /** The fingers on jump, the latest last. The first is the one that started the jump, if it is still down. */
+    private val jumpFingers = ArrayList<Int>()
+    private val slideFingers = ArrayList<Int>()
 
     // Seconds left of short effects.
     private var shake = 0f
@@ -143,10 +156,14 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
     private val rect = RectF()
 
     init {
-        isFocusable = true
-        isFocusableInTouchMode = true
         defaultFocusHighlightEnabled = false
         engine.onAct = ::changeAct
+        engine.onJump = {
+            hasJumped = true
+            // Fingers from before have no say in this jump, such as one that just rests on the screen.
+            if (jumpFingers.size > 1) jumpFingers.subList(0, jumpFingers.size - 1).clear()
+            onJump()
+        }
         engine.onNearMiss = {
             showPopup(nearMiss)
             onNearMiss()
@@ -174,6 +191,8 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         hasJumped = act != Act.MIDWAY
         hasClearedClown = act != Act.MIDWAY
         hasClearedBlade = act != Act.MIDWAY
+        jumpFingers.clear()
+        slideFingers.clear()
         starting = true
         engine.start(act)
         starting = false
@@ -202,7 +221,8 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
 
     fun resumeRun() {
         engine.resume()
-        if (slideFinger != -1) slide() // the thumb never left the button
+        // A thumb that is already on a button counts.
+        if (slideFingers.isNotEmpty()) slide() else if (jumpFingers.isNotEmpty()) jump()
         tick()
     }
 
@@ -254,13 +274,14 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
             shownScore = engine.score
             scorePop = POP_TIME
         }
+        for (o in engine.obstacles) if (o.passed) {
+            if (o.kind == Kind.CLOWN) hasClearedClown = true
+            if (o.kind == Kind.BLADE) hasClearedBlade = true
+        }
         if (wasRunning && engine.phase == Phase.GAME_OVER && ValueAnimator.areAnimatorsEnabled()) shake = SHAKE_TIME
     }
 
-    fun jump() {
-        if (engine.phase == Phase.RUNNING && engine.grounded) hasJumped = true
-        engine.jump()
-    }
+    fun jump() = engine.jump()
 
     fun release() = engine.release()
 
@@ -279,27 +300,31 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         super.onDetachedFromWindow()
         Choreographer.getInstance().removeFrameCallback(this)
         ticking = false
-        painter.shutdown()
     }
 
     @SuppressLint("ClickableViewAccessibility") // The keyboard is handled by the activity.
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) { // the first finger, so there can't be any others
+            jumpFingers.clear()
+            slideFingers.clear()
+        }
         when (event.actionMasked) {
-            // With two thumbs, the last one down on a button is in charge of it.
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
                 if (isSlide(event.getX(i), event.getY(i))) {
-                    slideFinger = event.getPointerId(i)
+                    slideFingers += event.getPointerId(i)
                     slide()
                 } else {
-                    jumpFinger = event.getPointerId(i)
+                    jumpFingers += event.getPointerId(i)
                     jump()
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> letGo(event.getPointerId(event.actionIndex))
             MotionEvent.ACTION_CANCEL -> {
-                letGo(jumpFinger)
-                letGo(slideFinger)
+                jumpFingers.clear()
+                slideFingers.clear()
+                release()
+                standUp()
             }
         }
         return true
@@ -308,15 +333,10 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
     /** The left half of the stage front slides, everything else jumps. In pixels. */
     private fun isSlide(x: Float, y: Float) = x < width / 2f && y > engine.floorY * scale
 
+    /** Ends the jump or the slide, unless another finger holds it too. */
     private fun letGo(finger: Int) {
-        if (finger == jumpFinger) {
-            jumpFinger = -1
-            release()
-        }
-        if (finger == slideFinger) {
-            slideFinger = -1
-            standUp()
-        }
+        if (jumpFingers.remove(finger) && jumpFingers.isEmpty()) release()
+        if (slideFingers.remove(finger) && slideFingers.isEmpty()) standUp()
     }
 
     // ---- Layout ----
@@ -329,11 +349,13 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         val floor = worldHeight * 0.74f
         horizon = floor - worldHeight * 0.2f
         engine.resize(worldWidth, floor, PLAYER_X)
-        cast = Cast(resources, scale, costume)
         val (scale, horizon) = scale to horizon // as they are now, for the background thread
         paintScenery = { Scenery(resources, scale, worldWidth, worldHeight, floor, horizon, it) }
         upcoming.clear()
-        showScenery(scenery?.act ?: Act.MIDWAY)
+        val act = scenery?.act ?: Act.MIDWAY
+        prepare(act) // while this thread paints the rest
+        cast = Cast(resources, scale, costume)
+        showScenery(act)
     }
 
     /** Changes the scenery to that of [act], and starts painting that of the next. */
@@ -516,7 +538,7 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
     /** He stands at the edge of the stage and lets go of a weight whenever one rolls in. */
     private fun drawStrongman(canvas: Canvas, scenery: Scenery, w: Float, floor: Float) {
         if (scenery.strongman.isEmpty()) return
-        val throwing = engine.obstacles.any { it.age < THROW_TIME }
+        val throwing = engine.obstacles.any { it.x < w && it.x > w - THROWN }
         val x = w - 118 + if (throwing) -8f else 0f
         val y = floor + 2 + if (throwing) 0f else 3 * sin(clock * 5)
         drawGlowing(
@@ -583,12 +605,14 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
 
     private fun drawButtons(canvas: Canvas, w: Float, floor: Float) {
         if (engine.phase != Phase.RUNNING) return
-        val each = min((w - 2 * BUTTON_EDGE - BUTTON_GAP) / 2, 260f)
-        val middle = floor + (height / scale - floor) * 0.55f
+        val left = insets.left / scale
+        val right = w - insets.right / scale
+        val each = min(min(w / 2 - left, right - w / 2) - BUTTON_EDGE - BUTTON_GAP / 2, 260f)
+        val middle = floor + ((height - insets.bottom) / scale - floor) * 0.55f
         // The first blade is close: the button to press blinks.
-        val blink = slideFinger == -1 && hint() == slideHint && sin(clock * 20) > 0
-        drawButton(canvas, slideLabel, ICE, 0xE6082129.toInt(), slideFinger != -1 || blink, w / 2 - BUTTON_GAP / 2 - each, middle, each)
-        drawButton(canvas, jumpLabel, POISON, 0xE6142108.toInt(), jumpFinger != -1, w / 2 + BUTTON_GAP / 2, middle, each)
+        val blink = slideFingers.isEmpty() && hint() == slideHint && sin(clock * 20) > 0
+        drawButton(canvas, slideLabel, ICE, 0xE6082129.toInt(), slideFingers.isNotEmpty() || blink, w / 2 - BUTTON_GAP / 2 - each, middle, each)
+        drawButton(canvas, jumpLabel, POISON, 0xE6142108.toInt(), jumpFingers.isNotEmpty(), w / 2 + BUTTON_GAP / 2, middle, each)
     }
 
     private fun drawButton(canvas: Canvas, label: String, color: Int, dark: Int, pressed: Boolean, left: Float, middle: Float, w: Float) {
@@ -606,12 +630,13 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
     }
 
     private fun drawHud(canvas: Canvas, cast: Cast) {
-        val top = topInset / scale
+        val top = insets.top / scale
+        val left = insets.left / scale + 26
         val middle = engine.width / 2
-        canvas.drawText(playerName, 26f, top + 44, nameText)
-        canvas.drawText(bestLabel, 26f, top + 70, bestText)
-        drawGlowing(canvas, cast.ticket, Scenery.TICKET_WIDTH, Scenery.TICKET_HEIGHT, 26f, top + 82, 26 + 30f, top + 101)
-        canvas.drawText(engine.tickets.toString(), 64f, top + 98, bestText)
+        canvas.drawText(playerName, left, top + 44, nameText)
+        canvas.drawText(bestLabel, left, top + 70, bestText)
+        drawGlowing(canvas, cast.ticket, Scenery.TICKET_WIDTH, Scenery.TICKET_HEIGHT, left, top + 82, left + 30, top + 101)
+        canvas.drawText(engine.tickets.toString(), left + 38, top + 98, bestText)
 
         val pop = 1 + 0.25f * scorePop / POP_TIME
         canvas.save()
@@ -628,16 +653,11 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
     /** What to do, until the player has shown they know. */
     private fun hint(): String? {
         if (!hasJumped && curtain >= OPENING) return hopHint
-        for (o in engine.obstacles) {
-            if (!o.passed) return when (o.kind) {
-                Kind.CLOWN -> if (hasClearedClown) null else holdHint
-                Kind.BLADE -> if (hasClearedBlade) null else slideHint
-                else -> null
-            }
-            if (o.kind == Kind.CLOWN) hasClearedClown = true
-            if (o.kind == Kind.BLADE) hasClearedBlade = true
+        return when (engine.obstacles.find { !it.passed }?.kind) {
+            Kind.CLOWN -> if (hasClearedClown) null else holdHint
+            Kind.BLADE -> if (hasClearedBlade) null else slideHint
+            else -> null
         }
-        return null
     }
 
     private companion object {
@@ -656,7 +676,9 @@ class GameView(context: Context, attrs: AttributeSet? = null) : View(context, at
         const val POP_TIME = 0.2f
         const val SHAKE_TIME = 0.4f
         const val POPUP_TIME = 0.9f
-        const val THROW_TIME = 0.35f
+
+        /** The strongman looks after a weight until it is this far from the edge. */
+        const val THROWN = 180f
 
         /** The curtain has closed, starts to open and is open again after this many seconds. */
         const val CLOSED = 0.4f

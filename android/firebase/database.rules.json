@@ -8,7 +8,7 @@
       "$name": {
         ".write": "auth != null && newData.exists() && (!data.exists() || data.child('uid').val() === auth.uid)",
         ".validate": "newData.hasChildren(['name', 'score', 'timestamp', 'uid'])",
-        "name": { ".validate": "newData.isString() && newData.val() === $name && newData.val().length <= 12" },
+        "name": { ".validate": "newData.isString() && newData.val() === $name && newData.val().length <= 12 && newData.val() !== 'ANON' && newData.val().matches(/^[A-Z0-9_!?'&+*-]+( [A-Z0-9_!?'&+*-]+)*$/)" },
         "score": { ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 2000 && (!data.exists() || newData.val() > data.val())" },
         "timestamp": { ".validate": "newData.val() === now" },
         "uid": { ".validate": "newData.val() === auth.uid" },
